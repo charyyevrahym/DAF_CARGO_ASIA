@@ -1,0 +1,139 @@
+# No publishing, marketplace credentials, or automatic account creation.
+# Debug QA has a separate package suffix; private release uses tm.dafcargo.asia.
+workflows:
+  android-debug:
+    name: DAF CARGO ASIA - Debug QA APK
+    max_build_duration: 60
+    environment:
+      java: 21
+    scripts:
+      - name: Install official Android 17 SDK
+        script: |
+          set -eu
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          sdk_ready() {
+            test -f "$SDK_ROOT/platforms/android-37.0/package.xml" &&
+            test -f "$SDK_ROOT/platforms/android-37.0/android.jar" &&
+            test -x "$SDK_ROOT/build-tools/37.0.0/apksigner" &&
+            test -x "$SDK_ROOT/build-tools/37.0.0/zipalign" &&
+            test -x "$SDK_ROOT/platform-tools/adb"
+          }
+          if ! sdk_ready; then
+            # Legacy sdkmanager may not understand decimal API 37.0 packages.
+            if command -v sdkmanager >/dev/null 2>&1; then
+              (yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null) || true
+              sdkmanager --sdk_root="$SDK_ROOT" --channel=0 --install "platforms;android-37.0" "build-tools;37.0.0" "platform-tools" || true
+            fi
+            if ! sdk_ready; then
+              # Current official Android CLI handles SDK license/installation itself.
+              CLI="$SDK_ROOT/cmdline-tools/latest/bin/android"
+              if [ -x "$CLI" ]; then
+                "$CLI" --no-metrics --sdk="$SDK_ROOT" sdk install platforms/android-37.0 build-tools/37.0.0 platform-tools || true
+              fi
+            fi
+            if ! sdk_ready; then
+              case "$(uname -s)-$(uname -m)" in
+                Linux-x86_64) PLATFORM=linux_x86_64 ;;
+                Darwin-arm64) PLATFORM=darwin_arm64 ;;
+                Darwin-x86_64) PLATFORM=darwin_x86_64 ;;
+                *) echo "Unsupported Android CLI host" >&2; exit 1 ;;
+              esac
+              CLI_DIR=$(mktemp -d)
+              trap 'rm -rf "$CLI_DIR"' EXIT
+              curl -fL --retry 3 --max-time 180 "https://dl.google.com/android/cli/latest/$PLATFORM/android-cli" -o "$CLI_DIR/android-cli"
+              chmod 700 "$CLI_DIR/android-cli"
+              "$CLI_DIR/android-cli" --no-metrics --sdk="$SDK_ROOT" sdk install platforms/android-37.0 build-tools/37.0.0 platform-tools
+            fi
+          fi
+          sdk_ready || { echo "Required official SDK 37.0 packages are missing" >&2; exit 1; }
+      - name: Test, lint, and build debug APK
+        script: |
+          set -eu
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Verify debug APK
+        script: |
+          set -eu
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -f "$APK"
+          "$SDK_ROOT/build-tools/37.0.0/zipalign" -c -P 16 4 "$APK"
+          "$SDK_ROOT/build-tools/37.0.0/apksigner" verify --verbose "$APK"
+    artifacts:
+      - app/build/outputs/apk/debug/*.apk
+      - app/build/test-results/testDebugUnitTest/*.xml
+      - app/build/reports/lint-results-debug.html
+      - app/build/reports/lint-results-debug.xml
+
+  android-signed:
+    name: DAF CARGO ASIA - Private signed APK
+    max_build_duration: 60
+    environment:
+      java: 21
+      # Upload ONE persistent company keystore under this reference in
+      # Codemagic Team settings > Code signing identities > Android keystores.
+      # Keep its encrypted backup outside Git. This is a reference, not a key.
+      android_signing:
+        - daf_cargo_asia
+    scripts:
+      - name: Install official Android 17 SDK
+        script: |
+          set -eu
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          sdk_ready() {
+            test -f "$SDK_ROOT/platforms/android-37.0/package.xml" &&
+            test -f "$SDK_ROOT/platforms/android-37.0/android.jar" &&
+            test -x "$SDK_ROOT/build-tools/37.0.0/apksigner" &&
+            test -x "$SDK_ROOT/build-tools/37.0.0/zipalign" &&
+            test -x "$SDK_ROOT/platform-tools/adb"
+          }
+          if ! sdk_ready; then
+            # Legacy sdkmanager may not understand decimal API 37.0 packages.
+            if command -v sdkmanager >/dev/null 2>&1; then
+              (yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null) || true
+              sdkmanager --sdk_root="$SDK_ROOT" --channel=0 --install "platforms;android-37.0" "build-tools;37.0.0" "platform-tools" || true
+            fi
+            if ! sdk_ready; then
+              # Current official Android CLI handles SDK license/installation itself.
+              CLI="$SDK_ROOT/cmdline-tools/latest/bin/android"
+              if [ -x "$CLI" ]; then
+                "$CLI" --no-metrics --sdk="$SDK_ROOT" sdk install platforms/android-37.0 build-tools/37.0.0 platform-tools || true
+              fi
+            fi
+            if ! sdk_ready; then
+              case "$(uname -s)-$(uname -m)" in
+                Linux-x86_64) PLATFORM=linux_x86_64 ;;
+                Darwin-arm64) PLATFORM=darwin_arm64 ;;
+                Darwin-x86_64) PLATFORM=darwin_x86_64 ;;
+                *) echo "Unsupported Android CLI host" >&2; exit 1 ;;
+              esac
+              CLI_DIR=$(mktemp -d)
+              trap 'rm -rf "$CLI_DIR"' EXIT
+              curl -fL --retry 3 --max-time 180 "https://dl.google.com/android/cli/latest/$PLATFORM/android-cli" -o "$CLI_DIR/android-cli"
+              chmod 700 "$CLI_DIR/android-cli"
+              "$CLI_DIR/android-cli" --no-metrics --sdk="$SDK_ROOT" sdk install platforms/android-37.0 build-tools/37.0.0 platform-tools
+            fi
+          fi
+          sdk_ready || { echo "Required official SDK 37.0 packages are missing" >&2; exit 1; }
+      - name: Test, lint, and build signed release APK
+        script: |
+          set -eu
+          export DAF_SIGNING_REQUIRED=true
+          export DAF_KEYSTORE_FILE="${CM_KEYSTORE_PATH:?Signing key not configured}"
+          export DAF_KEYSTORE_PASSWORD="${CM_KEYSTORE_PASSWORD:?Signing password not configured}"
+          export DAF_KEY_ALIAS="${CM_KEY_ALIAS:?Signing alias not configured}"
+          export DAF_KEY_PASSWORD="${CM_KEY_PASSWORD:?Signing password not configured}"
+          test -f "$DAF_KEYSTORE_FILE"
+          ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: Verify private signed APK
+        script: |
+          set -eu
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          "$SDK_ROOT/build-tools/37.0.0/zipalign" -c -P 16 4 "$APK"
+          "$SDK_ROOT/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
+    artifacts:
+      - app/build/outputs/apk/release/app-release.apk
+      - app/build/test-results/testReleaseUnitTest/*.xml
+      - app/build/reports/lint-results-release.html
+      - app/build/reports/lint-results-release.xml

@@ -1,25 +1,20 @@
-# DAF CARGO ASIA V1
+# DAF CARGO ASIA V1 — Ýörite kompaniýa programmasy
 
-Independent Android freight search assistant, not affiliated with DAF or any exchange.
+Öňki başlangyç meýilnama (commit 6f2b4dc) Kotlin/Jetpack Compose, Room we okuw däl, hakyky ýük maglumatlaryna esaslanýan gözleg niýeti bilen döredildi. 2026-12-30 ýerli wagt boýunça maksat üýtgedildi: **Google Play üçin däl, diňe kompaniýanyň sürüjilerine paýlanýan APK**.
 
-## Scope
-- Origin/destination country and city, pickup date, trailer type, payload and return-load search.
-- Turkmen/Russian UI; Kotlin/Jetpack Compose planned; no VPS or Termux required for the planned APK.
-- Original listing links, source attribution and freshness; unknown prices/weights remain unknown. No sample listings presented as real.
-- User-initiated contact only; no automatic booking or posting.
+## Funksiýalar
+- Login, registrasiýa, programma içindäki abuna/töleg ýok.
+- Ulag sazlamasy: model, döwlet belgi (islege görä), tirkeg, göterijilik, ýangyç/ýol çykdajylary, walýuta.
+- Gözleg: ýurt, şäher, ýükleniş senesi, ýüküň görnüşi, agram, tirkeg; ters ugur. Hakyky ýük çeşmesine geçiş.
+- Ýerli ygtyýarly ýük ýazgylary, saýlananlar, kompaniýa JSON importy, çykdajy hasaplamasy. Çeşme, asyl link, goşulan wagty; näbelli maglumat näbelli.
+- Bildiriş diňe täze ýerli ygtyýarly ýazgy gabat gelende (WorkManager); rugsatly hakyky uzakdan feed alnan ýagdaýynda aýratyn täze integrasiýa.
+- API rugsady we ygtybarly şert bolmasa link-only. Hiç hili maglumat galplaşdyrylmasyn, paywall/scraping bolmasyn.
+- Ýurtlar: TM, IR, TJ, UZ, KZ, KG, AF, PK, CN, AZ, TR we beýleki Aziýa ýurtlary. Üstünlik IR–TJ we TM bilen bagly ugurlar.
+- Türkmençe / rusça. Dark native UI, ýönekeý, gereksiz grafika ýok.
 
-## Providers
-| Source | Access | Official documentation |
-|---|---|---|
-| COM-STIL | Annual plan and authorized key required | https://com-stil.com/en/api |
-| FURGON | Free web browsing; API not verified | https://furgon.pro/en/ |
-| Lardi-Trans | Advanced API access required for cargo search | https://api.lardi-trans.com/v2/docs/en/proposal-search/proposals-search-cargo.html |
-| ATI.SU | Authorized token and board permissions required | https://ati.su/developers/api/loads/search/ |
+## Maglumat howpsuzlygy
+API açary APK-nyň içine ýerleşdirilmez. Häzirki wersiýada hiç hili provider credential alynmady; açar saklamak zerurlygy ýok. Provider terms ygtyýar berse, her müşderiniň aýratyn açary Android Keystore bilen kodlanyp, log/backup/Git daşynda saklanar. COM-STIL açary serwerde saklamagy talap edýär; merkezi backend diňe resmi ygtyýarlylyk zerur bolsa we aýratyn rugsat bilen. 
+Manual/local own records and contacts remain device-local; backup disabled. No external communications, postings, bookings, redistribution, scraping or unapproved purchase.
 
-Priority: Iran, Tajikistan, Turkmenistan, Uzbekistan, Kazakhstan, Kyrgyzstan, Afghanistan, Pakistan, China, Azerbaijan and Türkiye. Coverage varies by provider and account.
-
-## Rules
-Read-only authorized integrations first. Until authorized, link to official websites. Keep credentials out of Git and logs; use secure device storage where provider terms permit. Distinguish access failures from zero results. Respect rate limits, cache restrictions and contact restrictions. Do not scrape restricted data, bypass paywalls or resell contacts.
-
-## Status
-Planning only. Live search, UI, background notifications and signed APK are not yet implemented. No provider credentials have been obtained or purchased.
+## Häzirki durum
+Native alpha, 6 resmi web link, 0 tassyklanan API. Provider audit and conditional plan: PROVIDER_AUDIT.md. Actual Android test/build evidence: RELEASE_REPORT.md.
