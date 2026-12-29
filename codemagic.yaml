@@ -118,9 +118,18 @@ workflows:
             fi
           fi
           sdk_ready || { echo "Required official SDK 37.0 packages are missing" >&2; exit 1; }
-      - name: Configure optional company Firebase metadata (release)
-        script: python3 scripts/configure_firebase.py release
-      - name: Test, lint, and build signed release APK
+      # AGP exposes the verified JVM suite on the debug variant.
+      # Run it before adding release-only Firebase metadata: debug has a different package.
+      - name: Run JVM unit tests
+        script: |
+          set -eu
+          ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: Configure company Firebase metadata (release)
+        script: |
+          set -eu
+          : "${DAF_FIREBASE_CONFIG_B64:?Firebase configuration not configured}"
+          python3 scripts/configure_firebase.py release
+      - name: Lint and build signed release APK
         script: |
           set -eu
           export DAF_SIGNING_REQUIRED=true
@@ -129,7 +138,7 @@ workflows:
           export DAF_KEY_ALIAS="${CM_KEY_ALIAS:?Signing alias not configured}"
           export DAF_KEY_PASSWORD="${CM_KEY_PASSWORD:?Signing password not configured}"
           test -f "$DAF_KEYSTORE_FILE"
-          ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+          ./gradlew --no-daemon :app:lintRelease :app:assembleRelease
       - name: Verify private signed APK
         script: |
           set -eu
@@ -140,6 +149,6 @@ workflows:
           "$SDK_ROOT/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
     artifacts:
       - app/build/outputs/apk/release/app-release.apk
-      - app/build/test-results/testReleaseUnitTest/*.xml
+      - app/build/test-results/testDebugUnitTest/*.xml
       - app/build/reports/lint-results-release.html
       - app/build/reports/lint-results-release.xml
