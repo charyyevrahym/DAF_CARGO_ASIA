@@ -43,6 +43,7 @@ import tm.dafcargo.asia.gps.ui.CargoApplication
 import tm.dafcargo.asia.gps.DriverTracker
 import tm.dafcargo.asia.cost.*
 import tm.dafcargo.asia.network.NetworkStrip
+import tm.dafcargo.asia.chat.ChatPanel
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -60,17 +61,17 @@ private val Red=Color(0xFFF5A0A4)
 private val Dark=darkColorScheme(primary=Mint,onPrimary=Color(0xFF10251F),secondary=Gold,
     background=Bg,onBackground=Text,surface=Panel,onSurface=Text,surfaceVariant=Raised,onSurfaceVariant=Muted,outline=Border,error=Red)
 private class L(val ru:Boolean){fun t(tk:String,rus:String)=if(ru)rus else tk}
-private enum class Page{SEARCH,SOURCES,GPS,FAVORITES,COST,SETTINGS}
+private enum class Page{SEARCH,SOURCES,GPS,CHAT,FAVORITES,COST,SETTINGS}
 class MainActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { MaterialTheme(colorScheme=Dark) { CargoApp() } }
+        setContent { MaterialTheme(colorScheme=Dark) { CargoApp(intent?.getBooleanExtra("open_chat",false)==true) } }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun CargoApp(){
+@Composable private fun CargoApp(openChat:Boolean=false){
     val context=LocalContext.current
     val store=remember{DriverStore(context)}
     val dao=remember{CargoDb.get(context).freight()}
@@ -78,7 +79,7 @@ class MainActivity:ComponentActivity(){
     val snackbar=remember { SnackbarHostState() }
     var ru by rememberSaveable { mutableStateOf(store.russian()) }
     val l=L(ru)
-    var page by rememberSaveable { mutableStateOf(Page.SEARCH) }
+    var page by rememberSaveable { mutableStateOf(if(openChat)Page.CHAT else Page.SEARCH) }
     var profile by remember { mutableStateOf(store.load()) }
     var filter by remember { mutableStateOf(SearchFilter()) }
     val all by dao.observe().collectAsStateWithLifecycle(initialValue=emptyList())
@@ -130,7 +131,7 @@ class MainActivity:ComponentActivity(){
     val selected=remember(active){active.filter{it.favorite}}
     val navs=listOf(Triple(Page.SEARCH,Icons.Outlined.Search,l.t("Gözleg","Поиск")),
         Triple(Page.GPS,ImageVector.vectorResource(R.drawable.ic_gps),l.t("GPS","GPS")),
-        Triple(Page.FAVORITES,ImageVector.vectorResource(R.drawable.ic_bookmark),l.t("Saýlanan","Избранное")),
+        Triple(Page.CHAT,ImageVector.vectorResource(R.drawable.ic_chat),l.t("Çat","Чат")),
         Triple(Page.COST,ImageVector.vectorResource(R.drawable.ic_calculate),l.t("Çykdajy","Расходы")),
         Triple(Page.SETTINGS,Icons.Outlined.Settings,l.t("Sazlama","Настройки")))
     Scaffold(containerColor=Bg,snackbarHost={SnackbarHost(snackbar)},topBar={
@@ -151,7 +152,7 @@ class MainActivity:ComponentActivity(){
     },bottomBar={
         NavigationBar(containerColor=Panel,tonalElevation=0.dp){
             navs.forEach{(p,icon,name)->
-                NavigationBarItem(selected=page==p||(page==Page.SOURCES&&p==Page.SEARCH),onClick={page=p},icon={Icon(icon,null)},label={
+                NavigationBarItem(selected=page==p||((page==Page.SOURCES||page==Page.FAVORITES)&&p==Page.SEARCH),onClick={page=p},icon={Icon(icon,null)},label={
                     Text(name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall)
                 },colors=NavigationBarItemDefaults.colors(indicatorColor=Raised,selectedIconColor=Mint,selectedTextColor=Mint,unselectedIconColor=Muted,unselectedTextColor=Muted))
             }
@@ -173,6 +174,9 @@ class MainActivity:ComponentActivity(){
                             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 OutlinedButton(onClick={filter=filter.copy(fromCountry="IR",toCountry="TJ",fromCity="",toCity="")},modifier=Modifier.weight(1f)){Text("IR → TJ")}
                                 OutlinedButton(onClick={filter=filter.copy(fromCountry="TM",toCountry="UZ",fromCity="",toCity="")},modifier=Modifier.weight(1f)){Text("TM → UZ")}
+                            }
+                            OutlinedButton(onClick={page=Page.FAVORITES},modifier=Modifier.fillMaxWidth()){
+                                Icon(ImageVector.vectorResource(R.drawable.ic_bookmark),null);Spacer(Modifier.width(8.dp));Text(l.t("Saýlanan ýükler","Избранные грузы")+" · "+selected.size)
                             }
                         }
                     }
@@ -265,6 +269,7 @@ class MainActivity:ComponentActivity(){
                 items(selected,key={it.id}){r->LoadCard(r,l,{detail=r},{scope.launch{dao.favorite(r.id,false)}})}
             }
             Page.GPS->GpsPanel(ru,Modifier.padding(pad))
+            Page.CHAT->ChatPanel(ru,Modifier.padding(pad))
             Page.COST->CostPage(l,profile,costFreight,Modifier.padding(pad))
             Page.SETTINGS->ProfilePage(l,profile,Modifier.padding(pad)){p->
                 profile=p;store.save(p);scope.launch{snackbar.showSnackbar(l.t("Ulag sazlandy","Машина сохранена"))}
@@ -559,7 +564,7 @@ class MainActivity:ComponentActivity(){
         item{Section{
             Title("DAF CARGO ASIA")
             Text(l.t("Kompaniýanyň içerki programmasy. DAF ýa-da ýük biržalary bilen resmi hyzmatdaşlyk tassyklanmady.","Внутреннее приложение компании. Официальное партнёрство с DAF или грузовыми биржами не подтверждено."),color=Muted,style=MaterialTheme.typography.bodySmall)
-            Text("0.2.0-alpha",style=MaterialTheme.typography.labelSmall,color=Muted)
+            Text("0.3.0-alpha",style=MaterialTheme.typography.labelSmall,color=Muted)
         }}
     }
 }

@@ -1,0 +1,11 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    {"collectionGroup": "messages", "fieldPath": "bytes", "indexes": []},
+    {"collectionGroup": "messages", "fieldPath": "text", "indexes": []},
+    {"collectionGroup": "messages", "fieldPath": "filename", "indexes": []},
+    {"collectionGroup": "messages", "fieldPath": "mime", "indexes": []},
+    {"collectionGroup": "messages", "fieldPath": "lat", "indexes": []},
+    {"collectionGroup": "messages", "fieldPath": "lon", "indexes": []}
+  ]
+}

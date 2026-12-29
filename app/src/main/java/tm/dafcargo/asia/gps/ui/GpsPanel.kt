@@ -37,9 +37,11 @@ import tm.dafcargo.asia.network.LinkKind
 import tm.dafcargo.asia.cost.CostStore
 import tm.dafcargo.asia.cost.CostUploadWorker
 import tm.dafcargo.asia.calculateCost
+import tm.dafcargo.asia.chat.ChatRuntime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -61,8 +63,10 @@ class CargoApplication:Application(){
             if(gpsCloud.configured)ioScope.launch {
                 runCatching { GpsUploadWorker.onNetworkRestored(this@CargoApplication) }
                 runCatching { CostUploadWorker.onNetworkRestored(this@CargoApplication) }
+                runCatching { ChatRuntime.onNetworkRestored(this@CargoApplication) }
             }
         }
+        ChatRuntime.init(this)
     }
 }
 
@@ -166,11 +170,11 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier){
         if(!ownerMode&&b!=null&&cloud.configured){
             runCatching{
                 val uid=cloud.signIn()
-                if(uid!=b.driver){tracker.revokePair(b.owner,b.generation);app.ioScope.launch { CostStore.get(context).cancelPair(b.owner,b.generation) };store.binding(null);binding=null}
+                if(uid!=b.driver){tracker.revokePair(b.owner,b.generation);app.ioScope.launch { CostStore.get(context).cancelPair(b.owner,b.generation);ChatRuntime.revoke(context,b.generation) };store.binding(null);binding=null}
                 else{
                     val pair=cloud.refreshDriver(b.owner)
                     if(pair==null||pair.generation!=b.generation||pair.driverUid!=b.driver){
-                        tracker.revokePair(b.owner,b.generation);app.ioScope.launch { CostStore.get(context).cancelPair(b.owner,b.generation) };store.binding(null);binding=null
+                        tracker.revokePair(b.owner,b.generation);app.ioScope.launch { CostStore.get(context).cancelPair(b.owner,b.generation);ChatRuntime.revoke(context,b.generation) };store.binding(null);binding=null
                     }
                 }
             }
@@ -205,13 +209,13 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier){
                 Head(tr(ru,"Eýe enjamy","Устройство владельца"))
                 if(ownerUid.isBlank()){
                     Text(tr(ru,"Hasap ýa-da parol gerek däl. Firebase-de bu enjamyň ID-sini kompaniýa bir gezek tassyklamaly.","Без аккаунта и пароля. Компания один раз подтверждает ID устройства в Firebase."),color=muted)
-                    Button(onClick={operation{val uid=cloud.signIn();ownerUid=uid;store.ownerUid(uid)}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Eýe ID-sini taýýarla","Получить ID владельца"))}
+                    Button(onClick={operation{val uid=cloud.signIn();ownerUid=uid;store.ownerUid(uid);ChatRuntime.init(context)}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Eýe ID-sini taýýarla","Получить ID владельца"))}
                 }else{
                     Text(tr(ru,"Eýe ID (diňe Firebase admin üçin)","ID владельца (только для администратора Firebase)"),color=muted,style=MaterialTheme.typography.labelSmall)
                     Text(ownerUid,style=MaterialTheme.typography.bodySmall)
                     Text(tr(ru,"Bir gezek Firebase-de gpsControl/owner ýazgysynda ownerUid hökmünde şu ID-ni tassyklamaly.","Один раз подтвердите этот ID в Firebase: gpsControl/owner, поле ownerUid."),color=muted,style=MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick={copy(context,"Owner UID",ownerUid)},modifier=Modifier.fillMaxWidth()){Text(tr(ru,"ID-ni göçür","Копировать ID"))}
-                    Button(onClick={operation{oneTimeCode=cloud.createOwnerCode();ownerRefresh++}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Bir gezeklik kod döret","Создать одноразовый код"))}
+                    Button(onClick={operation{oneTimeCode=cloud.createOwnerCode();ownerRefresh++;ChatRuntime.init(context)}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Bir gezeklik kod döret","Создать одноразовый код"))}
                     oneTimeCode?.takeIf{it.expiresAtMillis>now && ownerGps?.pair?.driverUid.isNullOrBlank()}?.let{code->
                         Text(code.secret,fontWeight=FontWeight.Bold,color=mint)
                         Text(tr(ru,"Möhleti: ","Действует до: ")+stamp(code.expiresAtMillis),color=muted)
@@ -283,7 +287,7 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier){
                         cloud.signIn()
                         val result=cloud.claimCode(inputCode.trim())
                         val new=Binding(result.ownerUid,result.driverUid,result.generation)
-                        binding=new;store.binding(new);inputCode=""
+                        binding=new;store.binding(new);inputCode="";ChatRuntime.init(context);ChatRuntime.onNetworkRestored(context)
                     }},enabled=!busy&&inputCode.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Howpsuz birleşdir","Подключить безопасно"))}
                 }else{
                     Pill(tr(ru,"BIRLEŞDIRILEN ENJAM","ПОДКЛЮЧЁННОЕ УСТРОЙСТВО"),mint)
@@ -333,12 +337,16 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier){
         text={Text(tr(ru,"Täze GPS paýlaşmasy durar. Sürüji ýatyrsa, iberilmedik nokatlar aýrylar.","Новая передача GPS прекращается. При отзыве водителем неотправленные точки удаляются."))},
         confirmButton={TextButton(onClick={
             confirmRevoke=false
-            if(ownerMode)operation{cloud.revoke(ownerUid);oneTimeCode=null;ownerRefresh++}
+            if(ownerMode){
+                val gen=ownerGps?.pair?.generation
+                operation{if(gen!=null)withContext(Dispatchers.IO){ChatRuntime.revoke(context,gen)}
+                    cloud.revoke(ownerUid);oneTimeCode=null;ownerRefresh++}
+            }
             else {
                 val b=binding
                 if(b!=null){
                     tracker.revokePair(b.owner,b.generation)
-                    app.ioScope.launch{CostStore.get(context).cancelPair(b.owner,b.generation)}
+                    app.ioScope.launch{CostStore.get(context).cancelPair(b.owner,b.generation);ChatRuntime.revoke(context,b.generation)}
                 }else tracker.revoke()
                 consent=false;store.binding(null);binding=null
                 if(b!=null)operation{cloud.revoke(b.owner)}

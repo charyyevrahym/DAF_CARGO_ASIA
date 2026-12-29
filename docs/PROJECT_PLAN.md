@@ -21,5 +21,11 @@ Manual/local own records and contacts remain device-local; backup disabled. No e
 - Firebase Spark, MapLibre/OSM. Owner-only access; cloud config absent => disabled. Official regional access unverified.
 - System default-network/VPN state change, reconnect with bounded WorkManager; GPS/trip and cost independent SQLite, explicit cost share, no default cloud upload.
 
+## Code 3: Iki enjamyň şahsy çaty
+- Firebase Auth/Rules şol bir owner/driver generation, text/media bounded, no public, no paid Cloud Storage; Spark-only.
+- SQLite outgoing/history, actual ack/receipt, read-intent retry, local presence/last seen, WorkManager best-effort.
+- Driver stationary/rugsat guard; sensitive content hidden in notifications. No automatic GPS location share except approved driver trip, chat location user action.
+- Five GitHub repository source/license audit, no copied code/dependencies. Driver lost-fix gate and durable visible read intent implemented. Full GPS history not added (latest current data only).
+
 ## Häzirki durum
 Native alpha, 6 resmi web link, 0 tassyklanan API. Provider audit and conditional plan: PROVIDER_AUDIT.md. Actual Android test/build evidence: RELEASE_REPORT.md.

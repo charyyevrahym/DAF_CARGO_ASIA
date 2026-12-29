@@ -1,0 +1,91 @@
+    // CHAT_V3_BEGIN — insert once inside /databases/{database}/documents.
+    // Exact current generation is the access boundary, including every query and receipt.
+    function chatMember(owner, generation) {
+      return approvedOwner(owner) && validHash(generation) && exists(pairPath(owner)) &&
+        get(pairPath(owner)).data.generation == generation &&
+        get(pairPath(owner)).data.driverUid != '' &&
+        (request.auth.uid == owner || request.auth.uid == get(pairPath(owner)).data.driverUid);
+    }
+    function chatPeer(owner) {
+      return request.auth.uid == owner ? get(pairPath(owner)).data.driverUid : owner;
+    }
+    function chatId(id) {
+      return id is string && id.matches('^[A-Za-z0-9_-]{1,80}$');
+    }
+    function optionalChatText(v, n) {
+      return v == null || (v is string && v.size() > 0 && v.size() <= n);
+    }
+    function validChatMedia(d) {
+      return d.filename is string &&
+        d.filename.matches('^[A-Za-z0-9_-][A-Za-z0-9._ -]{0,99}$') &&
+        !d.filename.matches('.*[.][.].*') &&
+        d.mime is string && d.bytes is bytes && d.bytes.size() > 0 && d.bytes.size() <= 262144 &&
+        ((d.mime == 'image/jpeg' && d.filename.matches('.*[.](jpg|jpeg)$')) ||
+         (d.mime == 'image/png' && d.filename.matches('.*[.]png$')) ||
+         (d.mime == 'audio/mp4' && d.filename.matches('.*[.](m4a|mp4)$')) ||
+         (d.mime == 'application/pdf' && d.filename.matches('.*[.]pdf$')) ||
+         (d.mime == 'text/plain' && d.filename.matches('.*[.]txt$')));
+    }
+    function validChatPayload(d) {
+      let noMedia = d.filename == null && d.mime == null && d.bytes == null;
+      let noLocation = d.lat == null && d.lon == null;
+      return
+        (d.kind == 'TEXT' && noLocation && noMedia &&
+          d.text is string && d.text.size() > 0 && d.text.size() <= 4000) ||
+        (d.kind == 'FREIGHT' && noLocation && noMedia &&
+          d.text is string && d.text.size() > 0 && d.text.size() <= 1500) ||
+        (d.kind == 'LOCATION' && noMedia && optionalChatText(d.text, 300) &&
+          d.lat is number && d.lat >= -90 && d.lat <= 90 &&
+          d.lon is number && d.lon >= -180 && d.lon <= 180) ||
+        (d.kind == 'ATTACHMENT' && noLocation && optionalChatText(d.text, 500) && validChatMedia(d));
+    }
+    function validChatCreation(owner, generation, id) {
+      let d = request.resource.data;
+      return d.keys().hasAll(['id','senderUid','recipientUid','generation','kind','text','lat','lon',
+          'filename','mime','bytes','clientCreatedAtMillis','sentAt','deliveredAt','readAt']) &&
+        d.keys().hasOnly(['id','senderUid','recipientUid','generation','kind','text','lat','lon',
+          'filename','mime','bytes','clientCreatedAtMillis','sentAt','deliveredAt','readAt']) &&
+        chatId(id) && d.id == id && d.generation == generation &&
+        d.senderUid == request.auth.uid && d.recipientUid == chatPeer(owner) &&
+        d.clientCreatedAtMillis is int &&
+        d.clientCreatedAtMillis > request.time.toMillis() - 2592000000 &&
+        d.clientCreatedAtMillis <= request.time.toMillis() + 120000 &&
+        d.sentAt == request.time && d.deliveredAt == null && d.readAt == null &&
+        validChatPayload(d);
+    }
+    function validChatReceipt(owner, generation) {
+      let old = resource.data;
+      let next = request.resource.data;
+      return old.generation == generation && old.recipientUid == request.auth.uid &&
+        old.senderUid == chatPeer(owner) &&
+        next.diff(old).affectedKeys().hasOnly(['deliveredAt','readAt']) &&
+        (!next.diff(old).affectedKeys().hasOnly([])) &&
+        (old.deliveredAt == null ?
+          (next.deliveredAt == null || next.deliveredAt == request.time) :
+          next.deliveredAt == old.deliveredAt) &&
+        (old.readAt == null ?
+          (next.readAt == null || (next.readAt == request.time &&
+            next.deliveredAt is timestamp && next.deliveredAt <= request.time)) :
+          next.readAt == old.readAt);
+    }
+    match /gpsPairs/{ownerUid}/chat/{generation}/messages/{messageId} {
+      // Transactional send can get a nonexistent document to test the stable ID.
+      allow get: if chatMember(ownerUid, generation);
+      allow list: if chatMember(ownerUid, generation) &&
+        request.query.limit != null && request.query.limit >= 1 && request.query.limit <= 20;
+      allow create: if chatMember(ownerUid, generation) &&
+        validChatCreation(ownerUid, generation, messageId);
+      allow update: if chatMember(ownerUid, generation) && validChatReceipt(ownerUid, generation);
+      allow delete: if false;
+    }
+    match /gpsPairs/{ownerUid}/chat/{generation}/presence/{uid} {
+      allow get: if chatMember(ownerUid, generation) &&
+        (uid == request.auth.uid || uid == chatPeer(ownerUid));
+      allow list: if false;
+      allow create, update: if chatMember(ownerUid, generation) && uid == request.auth.uid &&
+        request.resource.data.keys().hasAll(['uid','lastSeenAt']) &&
+        request.resource.data.keys().hasOnly(['uid','lastSeenAt']) &&
+        request.resource.data.uid == uid && request.resource.data.lastSeenAt == request.time;
+      allow delete: if false;
+    }
+    // CHAT_V3_END

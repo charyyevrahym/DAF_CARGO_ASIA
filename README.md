@@ -1,6 +1,6 @@
 # DAF CARGO ASIA
 
-**0.2.0-alpha · Code 2** — kompaniýa sürüjileri üçin içerki Android programma (Google Play däl).  
+**0.3.0-alpha · Code 3** — kompaniýa sürüjileri üçin içerki Android programma (Google Play däl).  
 Türkmençe / Русский. Login, programma abunasy, VPS, Termux, Telegram ýok.
 
 ## Häzirki işleýän funksiýalar
@@ -19,12 +19,20 @@ Türkmençe / Русский. Login, programma abunasy, VPS, Termux, Telegram ý
 - Android default-network observe (Wi-Fi / mobil / VPN); VPN APK içinde ýok; TLS/Tor routing üýtgemeýär. SQLite GPS/sapar/çykdajy draft; diňe açyk rugsatly çykdajy paýlaşylýar, offline nobat gaýtalanmazdan sync.
 - [GPS ulanyş we Firebase sazlama](docs/GPS_OPERATIONS.md) · [Firestore howpsuzlyk](docs/GPS_FIREBASE.md) · [Internet dikeldişi](docs/NETWORK_RECOVERY.md).
 
+## Şahsy çat
+- Eýe we şol bir tassyklanan sürüji: tekst, ses (60s/256 KiB çäginde), JPEG/PNG surat, PDF/TXT faýl (256 KiB), açyk saýlanan geolokasiýa we rugsatly ýerli ýük jemlemesi.
+- SQLite history/outbox, stable-id dedupe, sent/delivered/read hakyky ack, yzygiderli Firebase sync; peer last-seen takyk online kepilligi däl.
+- Sürüji hereketde ýa-da GPS ýagdaýy näbelli wagty çat/media blok; own parked confirmation, sessiz gizlin mazmunsyz bildiriş.
+- Firebase Storage gerek däl (Blaze talap edýär). Kiçi Firestore Blob, Spark quota, uly faýllar ret edilýär. Closed-app WorkManager bildirişleri best-effort, instant FCM ýok.
+- [Çat ulanmak we çäkler](docs/CHAT_OPERATIONS.md) · [Çat rules](docs/CHAT_CLOUD.md).
+- [Fleetbase/Navigator audit](docs/REFERENCE_FLEETBASE.md) · [Traccar audit](docs/REFERENCE_TRACCAR.md). Hiç hili upstream kod/dependency göçürilmedi.
+
 ## Ýygnamak
 
 Codemagic → bu repository → branch `main`.
 
 - `android-debug`: diňe synag; aýratyn `tm.dafcargo.asia.debug` paket.
-- `android-signed`: kompaniýa üçin `tm.dafcargo.asia` paket. Codemagic-da bir gezek ygtybarly, hemişelik kompaniýa keystore-y `daf_cargo_asia` reference bilen sazlaň. Açar ýa-da parol GitHub-a ýerleşdirilmeli däl. Geljekde şol bir açar we package ID, ýokarlanýan versionCode saklansyn. Sürüjilere diňe şol açar bilen gol çekilen release APK paýlansyn; öňki APK-ny aýyrmak gerek däl. Code2 64-bit ARM64 we x86_64 ABI. GPS açylmagy üçin kompaniýanyň Firebase JSON metadata-syny aýratyn Codemagic variable arkaly sazla.
+- `android-signed`: kompaniýa üçin `tm.dafcargo.asia` paket. Codemagic-da bir gezek ygtybarly, hemişelik kompaniýa keystore-y `daf_cargo_asia` reference bilen sazlaň. Açar ýa-da parol GitHub-a ýerleşdirilmeli däl. Geljekde şol bir açar we package ID, ýokarlanýan versionCode saklansyn. Sürüjilere diňe şol açar bilen gol çekilen release APK paýlansyn; öňki APK-ny aýyrmak gerek däl. Code3 64-bit ARM64 we x86_64 ABI. GPS açylmagy üçin kompaniýanyň Firebase JSON metadata-syny aýratyn Codemagic variable arkaly sazla.
 
 [Taýýarlyk meýilnamasy](docs/PROJECT_PLAN.md) · [Çeşme auditi](docs/PROVIDER_AUDIT.md) · [Kompaniýa maglumat importy](docs/COMPANY_IMPORT.md) · [Tehniki hasabat](docs/RELEASE_REPORT.md)
 
