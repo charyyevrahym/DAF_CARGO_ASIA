@@ -1,0 +1,242 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function ownerPath() {
+      return /databases/$(database)/documents/gpsControl/owner;
+    }
+    function pairPath(owner) {
+      return /databases/$(database)/documents/gpsPairs/$(owner);
+    }
+    function codePath(hash) {
+      return /databases/$(database)/documents/gpsPairCodes/$(hash);
+    }
+    function approvedOwner(owner) {
+      return signedIn() && exists(ownerPath()) &&
+        get(ownerPath()).data.ownerUid == owner;
+    }
+    function isOwner(owner) {
+      return approvedOwner(owner) && request.auth.uid == owner;
+    }
+    function validHash(hash) {
+      return hash is string && hash.matches('^[0-9a-f]{64}$');
+    }
+    function validUid(uid) {
+      return uid is string && uid.size() > 0 && uid.size() <= 128;
+    }
+
+    // Only the project administrator may provision or replace the sole owner.
+    match /gpsControl/owner {
+      allow get: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow list, create, update, delete: if false;
+    }
+
+    function validPair(d, owner) {
+      return d.keys().hasAll(['ownerUid','driverUid','generation','expiresAt','updatedAt']) &&
+        d.keys().hasOnly(['ownerUid','driverUid','generation','expiresAt','updatedAt']) &&
+        d.ownerUid == owner && (d.driverUid == '' || validUid(d.driverUid)) &&
+        d.driverUid != owner && validHash(d.generation) &&
+        d.expiresAt is timestamp && d.updatedAt == request.time;
+    }
+    function freshCode(hash, owner) {
+      let c = getAfter(codePath(hash)).data;
+      return c.ownerUid == owner && c.generation == hash &&
+        c.expiresAt == request.resource.data.expiresAt &&
+        c.expiresAt > request.time &&
+        c.expiresAt <= request.time + duration.value(15, 'm') &&
+        c.consumedBy == '' && c.consumedAt == null;
+    }
+    function matchingConsumedCode(before, after, owner) {
+      let c = getAfter(codePath(before.generation)).data;
+      return get(codePath(before.generation)).data.consumedBy == '' && c.ownerUid == owner && c.generation == before.generation &&
+        c.expiresAt == before.expiresAt && c.expiresAt > request.time &&
+        c.consumedBy == after.driverUid && c.consumedAt == request.time;
+    }
+
+    match /gpsPairCodes/{hash} {
+      // Exact, high-entropy document lookup; no queries or enumeration.
+      allow get: if signedIn() &&
+        approvedOwner(resource.data.ownerUid) &&
+        (request.auth.uid == resource.data.ownerUid ||
+          resource.data.consumedBy == request.auth.uid ||
+          (validHash(hash) && resource.data.generation == hash &&
+           resource.data.consumedBy == '' && resource.data.expiresAt > request.time));
+      allow list: if false;
+      allow create: if validHash(hash) &&
+        request.resource.data.keys().hasAll(['ownerUid','generation','expiresAt','consumedBy','consumedAt','createdAt']) &&
+        request.resource.data.keys().hasOnly(['ownerUid','generation','expiresAt','consumedBy','consumedAt','createdAt']) &&
+        isOwner(request.resource.data.ownerUid) &&
+        request.resource.data.generation == hash &&
+        request.resource.data.expiresAt is timestamp &&
+        request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(15, 'm') &&
+        request.resource.data.consumedBy == '' && request.resource.data.consumedAt == null &&
+        request.resource.data.createdAt == request.time &&
+        getAfter(pairPath(request.resource.data.ownerUid)).data.generation == hash &&
+        getAfter(pairPath(request.resource.data.ownerUid)).data.driverUid == '' &&
+        getAfter(pairPath(request.resource.data.ownerUid)).data.expiresAt == request.resource.data.expiresAt;
+      allow update: if signedIn() && approvedOwner(resource.data.ownerUid) &&
+        request.auth.uid != resource.data.ownerUid && validHash(hash) &&
+        resource.data.generation == hash && resource.data.consumedBy == '' &&
+        resource.data.expiresAt > request.time &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['consumedBy','consumedAt']) &&
+        request.resource.data.consumedBy == request.auth.uid &&
+        request.resource.data.consumedAt == request.time &&
+        get(pairPath(resource.data.ownerUid)).data.driverUid == '' &&
+        get(pairPath(resource.data.ownerUid)).data.generation == hash &&
+        getAfter(pairPath(resource.data.ownerUid)).data.driverUid == request.auth.uid &&
+        getAfter(pairPath(resource.data.ownerUid)).data.generation == hash;
+      allow delete: if isOwner(resource.data.ownerUid);
+    }
+
+    match /gpsPairs/{ownerUid} {
+      allow get: if approvedOwner(ownerUid) &&
+        (request.auth.uid == ownerUid || request.auth.uid == resource.data.driverUid);
+      allow list: if false;
+      allow create: if isOwner(ownerUid) && validPair(request.resource.data, ownerUid) &&
+        request.resource.data.driverUid == '' &&
+        freshCode(request.resource.data.generation, ownerUid);
+      allow update: if approvedOwner(ownerUid) && validPair(request.resource.data, ownerUid) && (
+        // Only an unpaired owner can replace an unused/expired code.
+        (request.auth.uid == ownerUid && resource.data.driverUid == '' &&
+          request.resource.data.driverUid == '' &&
+          request.resource.data.generation != resource.data.generation &&
+          freshCode(request.resource.data.generation, ownerUid)) ||
+        // Atomically consume the invitation and claim the single vacant driver slot.
+        (request.auth.uid != ownerUid && resource.data.driverUid == '' &&
+          resource.data.expiresAt > request.time &&
+          request.resource.data.driverUid == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['driverUid','updatedAt']) &&
+          matchingConsumedCode(resource.data, request.resource.data, ownerUid)) ||
+        // Existing driver may revoke its own pairing; the old consumed code cannot be reused.
+        (request.auth.uid == resource.data.driverUid && request.auth.uid != ownerUid &&
+          request.resource.data.driverUid == '' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['driverUid','updatedAt']) &&
+          !existsAfter(/databases/$(database)/documents/gpsPairs/$(ownerUid)/latest/location) &&
+          !existsAfter(/databases/$(database)/documents/gpsPairs/$(ownerUid)/latest/cost))
+      );
+      // Owner revocation removes the latest GPS document in the same commit.
+      allow delete: if isOwner(ownerUid) &&
+        !existsAfter(/databases/$(database)/documents/gpsPairs/$(ownerUid)/latest/location) &&
+        !existsAfter(/databases/$(database)/documents/gpsPairs/$(ownerUid)/latest/cost);
+
+      match /latest/location {
+        function pairedDriver(owner) {
+          return approvedOwner(owner) &&
+            get(pairPath(owner)).data.driverUid == request.auth.uid &&
+            get(pairPath(owner)).data.driverUid != '' &&
+            request.auth.uid != owner &&
+            request.resource.data.generation == get(pairPath(owner)).data.generation;
+        }
+        function nullableRange(v, min, max) {
+          return v == null || (v is number && v >= min && v <= max);
+        }
+        function validSample(d, owner) {
+          return d.keys().hasAll(['ownerUid','driverUid','generation','tripId','seq','measuredAtMillis',
+            'stateChangedAtMillis','lat','lon','speedKmh','accuracyMeters','distanceMeters',
+            'stoppedSinceMillis','active','terminalReason','receivedAt']) &&
+            d.keys().hasOnly(['ownerUid','driverUid','generation','tripId','seq','measuredAtMillis',
+            'stateChangedAtMillis','lat','lon','speedKmh','accuracyMeters','distanceMeters',
+            'stoppedSinceMillis','active','terminalReason','receivedAt']) &&
+            d.ownerUid == owner && d.driverUid == request.auth.uid && validHash(d.generation) &&
+            d.tripId is string && d.tripId.matches('^[A-Za-z0-9_-]{1,80}$') &&
+            d.seq is int && d.seq > 0 && d.seq <= 1000000000 &&
+            d.measuredAtMillis is int && d.measuredAtMillis > 0 &&
+            d.stateChangedAtMillis is int && d.stateChangedAtMillis >= d.measuredAtMillis &&
+            d.stateChangedAtMillis > request.time.toMillis() - 2592000000 &&
+            d.stateChangedAtMillis <= request.time.toMillis() + 120000 &&
+            nullableRange(d.lat,-90,90) && nullableRange(d.lon,-180,180) &&
+            ((d.lat == null && d.lon == null) || (d.lat != null && d.lon != null)) &&
+            nullableRange(d.speedKmh,0,500) && nullableRange(d.accuracyMeters,0,100000) &&
+            d.distanceMeters is number && d.distanceMeters >= 0 && d.distanceMeters <= 1000000000 &&
+            (d.stoppedSinceMillis == null ||
+              (d.stoppedSinceMillis is int && d.stoppedSinceMillis > 0 &&
+               d.stoppedSinceMillis <= d.measuredAtMillis)) &&
+            d.active is bool &&
+            ((d.active && d.terminalReason == null && d.lat != null) ||
+             (!d.active && d.terminalReason in ['PAUSED','FINISHED','REVOKED','INTERRUPTED'])) &&
+            (d.lat != null || (d.speedKmh == null && d.accuracyMeters == null && d.stoppedSinceMillis == null)) &&
+            (d.terminalReason != 'REVOKED' ||
+              (d.lat == null && d.lon == null && d.distanceMeters == 0)) &&
+            d.receivedAt == request.time;
+        }
+        function validAdvance(old, next) {
+          return
+            // A replay of exactly the latest already-acknowledged sample is idempotent.
+            next.diff(old).affectedKeys().hasOnly(['receivedAt']) ||
+            (next.generation == old.generation && next.tripId == old.tripId &&
+              next.seq > old.seq && next.stateChangedAtMillis >= old.stateChangedAtMillis &&
+              next.measuredAtMillis >= old.measuredAtMillis &&
+              (next.terminalReason == 'REVOKED' || next.distanceMeters >= old.distanceMeters) &&
+              (old.active || old.terminalReason == 'PAUSED' || (!next.active && next.terminalReason == 'REVOKED'))) ||
+            // New trip sequence starts at one; a location-free REVOKED terminal may
+            // follow purging its unsent initial rows. Neither can overwrite a newer trip.
+            (next.generation == old.generation && next.tripId != old.tripId &&
+              (next.seq == 1 || next.terminalReason == 'REVOKED') &&
+              next.stateChangedAtMillis > old.stateChangedAtMillis &&
+              next.measuredAtMillis >= old.measuredAtMillis);
+        }
+
+        // Owner only, and only while a pairing is present. No query/list.
+        allow get: if isOwner(ownerUid) && get(pairPath(ownerUid)).data.driverUid != '';
+        allow list: if false;
+        allow create: if pairedDriver(ownerUid) && validSample(request.resource.data, ownerUid) &&
+          (request.resource.data.seq == 1 || request.resource.data.terminalReason == 'REVOKED');
+        allow update: if pairedDriver(ownerUid) && validSample(request.resource.data, ownerUid) &&
+          validAdvance(resource.data, request.resource.data);
+        allow delete: if isOwner(ownerUid) ||
+          (approvedOwner(ownerUid) && request.auth.uid != ownerUid &&
+            get(pairPath(ownerUid)).data.driverUid == request.auth.uid &&
+            getAfter(pairPath(ownerUid)).data.driverUid == '');
+      }
+      match /latest/cost {
+        // Monetary inputs are exact decimal strings to avoid binary rounding.
+        function boundedDecimal(v) {
+          return v is string && (
+            v.matches('^[0-9]{1,12}([.][0-9]{1,12})?$') ||
+            v.matches('^1000000000000([.]0{1,12})?$')
+          );
+        }
+        function positiveDecimal(v) {
+          return boundedDecimal(v) && !v.matches('^0+([.]0+)?$');
+        }
+        function validCost(d) {
+          return d.keys().hasAll(['ownerUid','driverUid','generation','id','tripId','savedAtMillis',
+            'distanceKm','consumption','fuelPrice','roadCosts','gross','currency','receivedAt']) &&
+            d.keys().hasOnly(['ownerUid','driverUid','generation','id','tripId','savedAtMillis',
+            'distanceKm','consumption','fuelPrice','roadCosts','gross','currency','receivedAt']) &&
+            approvedOwner(ownerUid) && d.ownerUid == ownerUid &&
+            d.driverUid == request.auth.uid && request.auth.uid != ownerUid &&
+            get(pairPath(ownerUid)).data.driverUid == request.auth.uid &&
+            validHash(d.generation) && get(pairPath(ownerUid)).data.generation == d.generation &&
+            d.id is string && d.id.matches('^[A-Za-z0-9_-]{1,80}$') &&
+            (d.tripId == null || (d.tripId is string && d.tripId.matches('^[A-Za-z0-9_-]{1,80}$'))) &&
+            d.savedAtMillis is int && d.savedAtMillis > request.time.toMillis() - 2592000000 &&
+            d.savedAtMillis <= request.time.toMillis() + 120000 &&
+            positiveDecimal(d.distanceKm) && positiveDecimal(d.consumption) &&
+            boundedDecimal(d.fuelPrice) && boundedDecimal(d.roadCosts) &&
+            (d.gross == null || boundedDecimal(d.gross)) &&
+            d.currency in ['USD','EUR','TMT','IRR','TJS','UZS','KZT','KGS','AFN','PKR','CNY','AZN','TRY','RUB','BYN','AED'] &&
+            d.receivedAt == request.time;
+        }
+        allow get: if isOwner(ownerUid) && get(pairPath(ownerUid)).data.driverUid != '';
+        allow list: if false;
+        allow create: if validCost(request.resource.data);
+        allow update: if validCost(request.resource.data) &&
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['receivedAt']) ||
+            (request.resource.data.generation == resource.data.generation &&
+             request.resource.data.id != resource.data.id &&
+             request.resource.data.savedAtMillis > resource.data.savedAtMillis));
+        allow delete: if isOwner(ownerUid) ||
+          (approvedOwner(ownerUid) && request.auth.uid != ownerUid &&
+            get(pairPath(ownerUid)).data.driverUid == request.auth.uid &&
+            getAfter(pairPath(ownerUid)).data.driverUid == '');
+      }
+    }
+    match /{all=**} {
+      allow read, write: if false;
+    }
+  }
+}

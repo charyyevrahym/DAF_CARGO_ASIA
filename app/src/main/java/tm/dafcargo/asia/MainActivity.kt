@@ -28,6 +28,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +38,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import tm.dafcargo.asia.gps.ui.GpsPanel
+import tm.dafcargo.asia.gps.ui.CargoApplication
+import tm.dafcargo.asia.gps.DriverTracker
+import tm.dafcargo.asia.cost.*
+import tm.dafcargo.asia.network.NetworkStrip
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -52,7 +60,7 @@ private val Red=Color(0xFFF5A0A4)
 private val Dark=darkColorScheme(primary=Mint,onPrimary=Color(0xFF10251F),secondary=Gold,
     background=Bg,onBackground=Text,surface=Panel,onSurface=Text,surfaceVariant=Raised,onSurfaceVariant=Muted,outline=Border,error=Red)
 private class L(val ru:Boolean){fun t(tk:String,rus:String)=if(ru)rus else tk}
-private enum class Page{SEARCH,SOURCES,FAVORITES,COST,SETTINGS}
+private enum class Page{SEARCH,SOURCES,GPS,FAVORITES,COST,SETTINGS}
 class MainActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
@@ -121,15 +129,16 @@ class MainActivity:ComponentActivity(){
     val matched=remember(active,filter,date){active.filter{it.domain().eligible(filter,date)}}
     val selected=remember(active){active.filter{it.favorite}}
     val navs=listOf(Triple(Page.SEARCH,Icons.Outlined.Search,l.t("Gözleg","Поиск")),
-        Triple(Page.SOURCES,Icons.Outlined.Language,l.t("Çeşmeler","Источники")),
-        Triple(Page.FAVORITES,Icons.Outlined.BookmarkBorder,l.t("Saýlanan","Избранное")),
-        Triple(Page.COST,Icons.Outlined.Calculate,l.t("Çykdajy","Расходы")),
+        Triple(Page.GPS,ImageVector.vectorResource(R.drawable.ic_gps),l.t("GPS","GPS")),
+        Triple(Page.FAVORITES,ImageVector.vectorResource(R.drawable.ic_bookmark),l.t("Saýlanan","Избранное")),
+        Triple(Page.COST,ImageVector.vectorResource(R.drawable.ic_calculate),l.t("Çykdajy","Расходы")),
         Triple(Page.SETTINGS,Icons.Outlined.Settings,l.t("Sazlama","Настройки")))
     Scaffold(containerColor=Bg,snackbarHost={SnackbarHost(snackbar)},topBar={
+        Column {
         Row(Modifier.fillMaxWidth().background(Bg).statusBarsPadding().padding(horizontal=16.dp,vertical=12.dp),
             verticalAlignment=Alignment.CenterVertically){
             Box(Modifier.size(42.dp).background(Color(0xFF203D36),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){
-                Icon(Icons.Outlined.LocalShipping,null,tint=Mint,modifier=Modifier.size(26.dp))
+                Icon(ImageVector.vectorResource(R.drawable.ic_truck),null,tint=Mint,modifier=Modifier.size(26.dp))
             }
             Column(Modifier.weight(1f).padding(start=11.dp)){
                 Text("DAF CARGO ASIA",fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
@@ -137,10 +146,12 @@ class MainActivity:ComponentActivity(){
             }
             TextButton(onClick={ru=!ru;store.language(ru)}) { Text(if(ru)"TM" else "RU",fontWeight=FontWeight.Bold) }
         }
+        NetworkStrip(ru)
+        }
     },bottomBar={
         NavigationBar(containerColor=Panel,tonalElevation=0.dp){
             navs.forEach{(p,icon,name)->
-                NavigationBarItem(selected=page==p,onClick={page=p},icon={Icon(icon,null)},label={
+                NavigationBarItem(selected=page==p||(page==Page.SOURCES&&p==Page.SEARCH),onClick={page=p},icon={Icon(icon,null)},label={
                     Text(name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall)
                 },colors=NavigationBarItemDefaults.colors(indicatorColor=Raised,selectedIconColor=Mint,selectedTextColor=Mint,unselectedIconColor=Muted,unselectedTextColor=Muted))
             }
@@ -169,7 +180,7 @@ class MainActivity:ComponentActivity(){
                 item{Section {
                     Row(verticalAlignment=Alignment.CenterVertically){
                         Title(l.t("Ugry saýla","Выберите маршрут"),Modifier.weight(1f))
-                        IconButton(onClick={filter=filter.reversed()}){Icon(Icons.Outlined.SwapVert,l.t("Gaýdyş ugry","Обратный маршрут"),tint=Mint)}
+                        IconButton(onClick={filter=filter.reversed()}){Icon(ImageVector.vectorResource(R.drawable.ic_swap_v),l.t("Gaýdyş ugry","Обратный маршрут"),tint=Mint)}
                     }
                     CountrySelect(l.t("Nireden","Откуда"),filter.fromCountry,true,l){filter=filter.copy(fromCountry=it)}
                     Field(l.t("Şäher (islege görä)","Город (необязательно)"),filter.fromCity){filter=filter.copy(fromCity=it)}
@@ -184,8 +195,8 @@ class MainActivity:ComponentActivity(){
                     Field(l.t("Ýüküň görnüşi","Вид груза"),filter.query){filter=filter.copy(query=it)}
                     if(profile.trailer!=Trailer.ANY || profile.maxTons.isNotBlank()) TextButton(onClick={filter=filter.copy(trailer=profile.trailer,maxTons=profile.maxTons)}){Text(l.t("Ulag sazlamalaryny ulan","Применить параметры машины"))}
                     if(!valid) Text(l.t("Senäni we agramy barla.","Проверьте даты и вес."),color=Red,style=MaterialTheme.typography.bodySmall)
-                    Button(onClick={page=Page.SOURCES},enabled=valid,modifier=Modifier.fillMaxWidth().height(48.dp)){Icon(Icons.Outlined.Language,null);Spacer(Modifier.width(8.dp));Text(l.t("Resmi saýtlarda gözle","Искать на официальных сайтах"))}
-                    OutlinedButton(onClick={filter=filter.reversed()},modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.SwapHoriz,null);Spacer(Modifier.width(8.dp));Text(l.t("Gaýdyş ýükleri","Обратные грузы"))}
+                    Button(onClick={page=Page.SOURCES},enabled=valid,modifier=Modifier.fillMaxWidth().height(48.dp)){Icon(ImageVector.vectorResource(R.drawable.ic_language),null);Spacer(Modifier.width(8.dp));Text(l.t("Resmi saýtlarda gözle","Искать на официальных сайтах"))}
+                    OutlinedButton(onClick={filter=filter.reversed()},modifier=Modifier.fillMaxWidth()){Icon(ImageVector.vectorResource(R.drawable.ic_swap_h),null);Spacer(Modifier.width(8.dp));Text(l.t("Gaýdyş ýükleri","Обратные грузы"))}
                 }}
                 item{Section{
                     Row(verticalAlignment=Alignment.CenterVertically){
@@ -217,7 +228,7 @@ class MainActivity:ComponentActivity(){
                 if(matched.isEmpty()) item{EmptyCard(l,l.t("Laýyk ýerli ýazgy ýok","Нет подходящих локальных записей"),l.t("Bu resmi biržalarda ýük ýok diýmek däl. Resmi gözlegi aç ýa-da öz rugsatly ýazgyňy goş.","Это не означает, что на биржах нет грузов. Откройте официальный поиск или добавьте разрешённую запись."))}
                 items(matched,key={it.id}){r->LoadCard(r,l,onOpen={detail=r},onFavorite={scope.launch{dao.favorite(r.id,!r.favorite)}})}
                 item { OutlinedButton(onClick={showAdd=true},modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.Add,null);Spacer(Modifier.width(8.dp));Text(l.t("Öz rugsatly ýazgym","Добавить свою запись"))}
-                    OutlinedButton(onClick={showImport=true},enabled=!importing,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileOpen,null);Spacer(Modifier.width(8.dp));Text(l.t("Kompaniýadan JSON faýly","JSON-файл компании"))}
+                    OutlinedButton(onClick={showImport=true},enabled=!importing,modifier=Modifier.fillMaxWidth()){Icon(ImageVector.vectorResource(R.drawable.ic_file_open),null);Spacer(Modifier.width(8.dp));Text(l.t("Kompaniýadan JSON faýly","JSON-файл компании"))}
                 }
             }
             Page.SOURCES->LazyColumn(Modifier.fillMaxSize().padding(pad),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -230,7 +241,7 @@ class MainActivity:ComponentActivity(){
                 items(Providers.policies,key={it.id.name}){p->
                     Section{
                         Row(verticalAlignment=Alignment.CenterVertically){
-                            Icon(Icons.Outlined.Language,null,tint=Mint,modifier=Modifier.size(25.dp))
+                            Icon(ImageVector.vectorResource(R.drawable.ic_language),null,tint=Mint,modifier=Modifier.size(25.dp))
                             Text(p.id.title,modifier=Modifier.weight(1f).padding(start=10.dp),fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
                             BadgeLabel(l.t("WEB","САЙТ"),Mint)
                         }
@@ -241,7 +252,7 @@ class MainActivity:ComponentActivity(){
                         if(!allowed)Text(l.t("Bu ugur DELLA-nyň ýurt çäklendirmelerine gabat gelmeýär.","Маршрут ограничен правилами DELLA."),color=Red)
                         Button(onClick={if(p.id==SourceId.DELLA)showDella=true else open(p.id.urlFor(filter.fromCountry,filter.toCountry))},
                             enabled=allowed,modifier=Modifier.fillMaxWidth()){
-                            Text(l.t("Resmi gözlegi aç","Открыть официальный поиск"),Modifier.weight(1f));Icon(Icons.Outlined.OpenInNew,null)
+                            Text(l.t("Resmi gözlegi aç","Открыть официальный поиск"),Modifier.weight(1f));Icon(ImageVector.vectorResource(R.drawable.ic_open_external),null)
                         }
                         TextButton(onClick={open(p.docs)}){Text(l.t("API we şertler","API и условия"))}
                     }
@@ -253,6 +264,7 @@ class MainActivity:ComponentActivity(){
                 if(selected.isEmpty()) item{EmptyCard(l,l.t("Saýlanan ýük ýok","Нет избранных грузов"),l.t("Ýerli ýük kartynyň ýyldyzyna bas.","Нажмите звезду на карточке локального груза."))}
                 items(selected,key={it.id}){r->LoadCard(r,l,{detail=r},{scope.launch{dao.favorite(r.id,false)}})}
             }
+            Page.GPS->GpsPanel(ru,Modifier.padding(pad))
             Page.COST->CostPage(l,profile,costFreight,Modifier.padding(pad))
             Page.SETTINGS->ProfilePage(l,profile,Modifier.padding(pad)){p->
                 profile=p;store.save(p);scope.launch{snackbar.showSnackbar(l.t("Ulag sazlandy","Машина сохранена"))}
@@ -327,7 +339,7 @@ class MainActivity:ComponentActivity(){
     }
 }
 @Composable private fun EmptyCard(l:L,title:String,body:String){Section{
-    Icon(Icons.Outlined.Inventory2,null,tint=Muted,modifier=Modifier.size(28.dp))
+    Icon(ImageVector.vectorResource(R.drawable.ic_inventory),null,tint=Muted,modifier=Modifier.size(28.dp))
     Title(title)
     Text(body,color=Muted,style=MaterialTheme.typography.bodySmall)
 }}
@@ -342,7 +354,7 @@ class MainActivity:ComponentActivity(){
             Text("${f.fromCity} → ${f.toCity}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
             Text("${Countries.name(f.fromCountry,l.ru)} → ${Countries.name(f.toCountry,l.ru)}",color=Muted,style=MaterialTheme.typography.bodySmall)
         }
-        IconButton(onClick=onFavorite){Icon(if(r.favorite)Icons.Filled.Star else Icons.Outlined.StarBorder,l.t("Saýlanan","Избранное"),tint=if(r.favorite)Gold else Muted)}
+        IconButton(onClick=onFavorite){Icon(if(r.favorite)Icons.Filled.Star else ImageVector.vectorResource(R.drawable.ic_star_outline),l.t("Saýlanan","Избранное"),tint=if(r.favorite)Gold else Muted)}
     }
     Text(f.cargo,fontWeight=FontWeight.SemiBold)
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -424,7 +436,7 @@ class MainActivity:ComponentActivity(){
             DataRow(l.t("Çeşme","Источник"),f.sourceLabel)
             DataRow(l.t("Goşulan wagty","Добавлено"),Instant.ofEpochMilli(f.addedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")))
             Text(l.t("Ýüküň we aragatnaşygyň hakyky ýagdaýyny sargytçy bilen özüň tassykla.","Самостоятельно подтвердите актуальность груза и контакта у заказчика."),color=Muted,style=MaterialTheme.typography.bodySmall)
-            if(f.originalUrl!=null)OutlinedButton(onClick={onOpen(f.originalUrl)},modifier=Modifier.fillMaxWidth()){Text(l.t("Asyl salgyny aç","Открыть исходную ссылку"));Spacer(Modifier.width(6.dp));Icon(Icons.Outlined.OpenInNew,null)}
+            if(f.originalUrl!=null)OutlinedButton(onClick={onOpen(f.originalUrl)},modifier=Modifier.fillMaxWidth()){Text(l.t("Asyl salgyny aç","Открыть исходную ссылку"));Spacer(Modifier.width(6.dp));Icon(ImageVector.vectorResource(R.drawable.ic_open_external),null)}
             Button(onClick=onCalculate,modifier=Modifier.fillMaxWidth()){Text(l.t("Çykdajyny hasapla","Рассчитать расходы"))}
             TextButton(onClick={confirmDelete=true},modifier=Modifier.align(Alignment.End)){Text(l.t("Ýazgyny aýyr","Удалить запись"),color=Red)}
         }
@@ -436,43 +448,84 @@ class MainActivity:ComponentActivity(){
 }
 
 @Composable private fun CostPage(l:L,p:DriverProfile,freight:Freight?,modifier:Modifier){
-    var distance by remember(freight){mutableStateOf(freight?.distanceKm.orEmpty())}
-    var consumption by remember(freight,p){mutableStateOf(p.consumption)}
-    var fuelPrice by remember(freight,p){mutableStateOf(p.fuelPrice)}
-    var road by remember(freight,p){mutableStateOf(p.toll)}
-    var gross by remember(freight){mutableStateOf(freight?.price.orEmpty())}
-    var currency by remember(freight,p){mutableStateOf(freight?.currency?:p.currency)}
-    // User must reconcile profile currency with freight currency. Do not silently convert.
-    var confirmed by remember(freight,p){mutableStateOf(freight?.currency==null||freight.currency==p.currency)}
-    val result=if(confirmed)calculateCost(distance,consumption,fuelPrice,road,gross)else null
+    val context=LocalContext.current
+    val app=context.applicationContext as CargoApplication
+    val store=remember{CostStore.get(context)}
+    val scope=rememberCoroutineScope()
+    val freightId=freight?.id.orEmpty()
+    val initial=CostDraft(freightId,freight?.distanceKm.orEmpty(),p.consumption,p.fuelPrice,p.toll,
+        freight?.price.orEmpty(),freight?.currency?:p.currency,freight?.currency==null||freight.currency==p.currency)
+    var draft by remember(freightId){mutableStateOf(initial)}
+    var loaded by remember(freightId){mutableStateOf(false)}
+    var notice by remember{mutableStateOf("")}
+    var confirmShare by remember{mutableStateOf(false)}
+    val counts by store.counts.collectAsStateWithLifecycle()
+    val latestDraft=rememberUpdatedState(draft)
+    val loadFlag=rememberUpdatedState(loaded)
+    LaunchedEffect(freightId){
+        val saved=withContext(Dispatchers.IO){store.refreshCounts();store.load()}
+        if(saved!=null&&(freightId.isEmpty()||saved.freightId==freightId))draft=saved
+        loaded=true
+    }
+    LaunchedEffect(draft,loaded){
+        if(loaded){delay(450);withContext(Dispatchers.IO){store.save(draft)}}
+    }
+    // A user leaving immediately after editing still saves the latest local draft.
+    DisposableEffect(freightId){onDispose{if(loadFlag.value){val value=latestDraft.value;app.ioScope.launch{runCatching{store.save(value)}}}}}
+    val result=if(draft.confirmed)calculateCost(draft.distance,draft.consumption,draft.fuelPrice,draft.road,draft.gross)else null
+    val paired=app.gpsCloud.cachedDriverLink()
     LazyColumn(modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item{Title(l.t("Ýol çykdajylary","Расходы на рейс"))}
         item{Section {
             if(freight!=null)Text("${freight.fromCity} → ${freight.toCity}",fontWeight=FontWeight.Bold)
-            Text(l.t("Aralygy hakyky ugur boýunça giriz. Walýuta awtomatiki öwrülmeýär.","Введите фактическое расстояние маршрута. Автоматического обмена валют нет."),color=Muted,style=MaterialTheme.typography.bodySmall)
-            Field(l.t("Jemi ýol (km)","Общий пробег (км)"),distance){distance=it}
-            Field(l.t("Sarp ediş (l/100 km)","Расход (л/100 км)"),consumption){consumption=it}
-            CurrencySelect(currency,l){currency=it;confirmed=false}
-            Field(l.t("Ýangyç bahasy (1 l)","Цена топлива (1 л)"),fuelPrice){fuelPrice=it}
-            Field(l.t("Ýol / beýleki çykdajy","Дорога / прочие расходы"),road){road=it}
-            Field(l.t("Jemi girdeji","Общая выручка"),gross){gross=it}
-            if(!confirmed)Row(verticalAlignment=Alignment.CenterVertically){
-                Checkbox(confirmed,{confirmed=it})
+            Text(l.t("Aralygy hakyky ugur boýunça giriz. Walýuta awtomatiki öwrülmeýär. Hasap telefonda saklanýar.","Введите фактическое расстояние. Валюта не конвертируется. Расчёт сохраняется на телефоне."),color=Muted,style=MaterialTheme.typography.bodySmall)
+            Field(l.t("Jemi ýol (km)","Общий пробег (км)"),draft.distance){draft=draft.copy(distance=it)}
+            Field(l.t("Sarp ediş (l/100 km)","Расход (л/100 км)"),draft.consumption){draft=draft.copy(consumption=it)}
+            CurrencySelect(draft.currency,l){draft=draft.copy(currency=it,confirmed=false)}
+            Field(l.t("Ýangyç bahasy (1 l)","Цена топлива (1 л)"),draft.fuelPrice){draft=draft.copy(fuelPrice=it)}
+            Field(l.t("Ýol / beýleki çykdajy","Дорога / прочие расходы"),draft.road){draft=draft.copy(road=it)}
+            Field(l.t("Jemi girdeji","Общая выручка"),draft.gross){draft=draft.copy(gross=it)}
+            if(!draft.confirmed)Row(verticalAlignment=Alignment.CenterVertically){
+                Checkbox(draft.confirmed,{draft=draft.copy(confirmed=it)})
                 Text(l.t("Ähli bahalary saýlanan bir walýutada girizdim.","Все суммы введены в одной выбранной валюте."),style=MaterialTheme.typography.bodySmall,color=Gold)
             }
         }}
         item{Section {
             Text(l.t("ÇAKLAMA ARASSA GIRDEJI","РАСЧЁТНАЯ ЧИСТАЯ ВЫРУЧКА"),color=Muted,style=MaterialTheme.typography.labelSmall)
-            Text(result?.net?.let{"${it.toPlainString()} $currency"}?:"—",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold,color=if((result?.net?.signum()?:0)<0)Red else Mint)
+            Text(result?.net?.let{"${it.toPlainString()} ${draft.currency}"}?:"—",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold,color=if((result?.net?.signum()?:0)<0)Red else Mint)
             HorizontalDivider(color=Border)
-            DataRow(l.t("Ýangyç","Топливо"),result?.fuel?.let{"${it.toPlainString()} $currency"}?:"—")
-            DataRow(l.t("Ýol we beýleki","Дорога и прочие"),result?.road?.let{"${it.toPlainString()} $currency"}?:"—")
-            DataRow(l.t("Jemi çykdajy","Всего расходы"),result?.total?.let{"${it.toPlainString()} $currency"}?:"—",Gold)
-            DataRow(l.t("Arassa / km","Чистыми / км"),result?.netPerKm?.let{"${it.toPlainString()} $currency/km"}?:"—",Mint)
-            if(result==null)Text(l.t("Hasaplamak üçin dogry aralyk, sarp ediş we çykdajylary giriz. Nul bahany 0 diýip ýaz.","Для расчёта введите расстояние, расход и затраты. Нулевые затраты обозначьте 0."),color=Muted,style=MaterialTheme.typography.bodySmall)
-            Text(l.t("Bu diňe girizen sanlaryň boýunça çaklama. Serhet, ýangyç we beýleki tölegleri özüň giriz.","Это расчёт по вашим данным. Добавьте пограничные, топливные и прочие затраты."),color=Muted,style=MaterialTheme.typography.bodySmall)
+            DataRow(l.t("Ýangyç","Топливо"),result?.fuel?.let{"${it.toPlainString()} ${draft.currency}"}?:"—")
+            DataRow(l.t("Ýol we beýleki","Дорога и прочие"),result?.road?.let{"${it.toPlainString()} ${draft.currency}"}?:"—")
+            DataRow(l.t("Jemi çykdajy","Всего расходы"),result?.total?.let{"${it.toPlainString()} ${draft.currency}"}?:"—",Gold)
+            DataRow(l.t("Arassa / km","Чистыми / км"),result?.netPerKm?.let{"${it.toPlainString()} ${draft.currency}/km"}?:"—",Mint)
+            if(result==null)Text(l.t("Dogry aralyk, sarp ediş we çykdajylary giriz. Nul bahany 0 diýip ýaz.","Введите расстояние, расход и затраты. Нулевые затраты обозначьте 0."),color=Muted,style=MaterialTheme.typography.bodySmall)
+            Text(l.t("Diňe girizen sanlaryň boýunça çaklama.","Расчёт только по вашим данным."),color=Muted,style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick={scope.launch{withContext(Dispatchers.IO){store.save(draft)};notice=l.t("Telefonda saklandy","Сохранено на телефоне")}},enabled=loaded,modifier=Modifier.fillMaxWidth()){Text(l.t("Hasaby sakla","Сохранить расчёт"))}
+            if(paired!=null)Button(onClick={confirmShare=true},enabled=result!=null&&loaded,modifier=Modifier.fillMaxWidth()){Text(l.t("Eýe bilen paýlaş","Передать владельцу"))}
+            Text(l.t("Hasap diňe «Eýe bilen paýlaş» saýlansa Firebase-e iberiler.","Расчёт отправляется в Firebase только по кнопке «Передать владельцу»."),color=Muted,style=MaterialTheme.typography.bodySmall)
+            DataRow(l.t("Iberilmegine garaşýar","В очереди"),counts.pending.toString())
+            DataRow(l.t("Iberildi","Отправлено"),counts.sent.toString(),Mint)
+            if(counts.rejected>0)DataRow(l.t("Kabul edilmedi","Отклонено"),counts.rejected.toString(),Gold)
+            if(notice.isNotEmpty())Text(notice,color=Mint)
         }}
     }
+    if(confirmShare)AlertDialog(onDismissRequest={confirmShare=false},title={Text(l.t("Çykdajyny eýe bilen paýlaşmalymy?","Передать расчёт владельцу?"))},
+        text={Text(l.t("Diňe şu hasap birleşdirilen eýe enjamyna iberiler. Internet ýok bolsa nobatda galar.","Только этот расчёт будет передан подключённому владельцу. Без интернета он останется в очереди."))},
+        confirmButton={TextButton(onClick={confirmShare=false;scope.launch{
+            val link=app.gpsCloud.cachedDriverLink()
+            if(link==null){notice=l.t("Birleşme ýok","Нет подключения");return@launch}
+            val status=withContext(Dispatchers.IO){
+                val trip=DriverTracker(context).status.value.takeIf{it.ownerUid==link.ownerUid&&it.generation==link.generation}?.tripId
+                store.enqueue(link.ownerUid,link.generation,trip,draft,System.currentTimeMillis())
+            }
+            notice=when(status){
+                CostEnqueue.QUEUED->{CostUploadWorker.schedule(context);l.t("Nobata goýuldy","Поставлено в очередь")}
+                CostEnqueue.DUPLICATE->l.t("Bu hasap öň paýlaşylan ýa-da nobatda","Этот расчёт уже отправлен или в очереди")
+                CostEnqueue.FULL->l.t("Nobat doly","Очередь заполнена")
+                CostEnqueue.INVALID->l.t("Maglumat nädogry","Некорректные данные")
+            }
+        }}){Text(l.t("Paýlaş","Передать"))}},
+        dismissButton={TextButton(onClick={confirmShare=false}){Text(l.t("Ýatyr","Отмена"))}})
 }
 
 @Composable private fun ProfilePage(l:L,profile:DriverProfile,modifier:Modifier,save:(DriverProfile)->Unit){
@@ -506,7 +559,7 @@ class MainActivity:ComponentActivity(){
         item{Section{
             Title("DAF CARGO ASIA")
             Text(l.t("Kompaniýanyň içerki programmasy. DAF ýa-da ýük biržalary bilen resmi hyzmatdaşlyk tassyklanmady.","Внутреннее приложение компании. Официальное партнёрство с DAF или грузовыми биржами не подтверждено."),color=Muted,style=MaterialTheme.typography.bodySmall)
-            Text("0.1.0-alpha",style=MaterialTheme.typography.labelSmall,color=Muted)
+            Text("0.2.0-alpha",style=MaterialTheme.typography.labelSmall,color=Muted)
         }}
     }
 }

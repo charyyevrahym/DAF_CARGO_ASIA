@@ -39,3 +39,9 @@ key.properties
 .env
 .env.*
 *.secrets
+__pycache__/
+node_modules/
+.firebase/
+.firebaserc
+firebase-debug.log
+firestore-debug.log

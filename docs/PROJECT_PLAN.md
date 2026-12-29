@@ -16,5 +16,10 @@
 API açary APK-nyň içine ýerleşdirilmez. Häzirki wersiýada hiç hili provider credential alynmady; açar saklamak zerurlygy ýok. Provider terms ygtyýar berse, her müşderiniň aýratyn açary Android Keystore bilen kodlanyp, log/backup/Git daşynda saklanar. COM-STIL açary serwerde saklamagy talap edýär; merkezi backend diňe resmi ygtyýarlylyk zerur bolsa we aýratyn rugsat bilen. 
 Manual/local own records and contacts remain device-local; backup disabled. No external communications, postings, bookings, redistribution, scraping or unapproved purchase.
 
+## Code 2: GPS we connectivity
+- Bir DAF, bir sürüji, bir eýe; APK režimi ýerli saýlanýar, hakyky role Auth/Firestore Rules arkaly. Driver consent/foreground notification, offline outbox, last GPS/stop/speed/distance, no hidden tracking.
+- Firebase Spark, MapLibre/OSM. Owner-only access; cloud config absent => disabled. Official regional access unverified.
+- System default-network/VPN state change, reconnect with bounded WorkManager; GPS/trip and cost independent SQLite, explicit cost share, no default cloud upload.
+
 ## Häzirki durum
 Native alpha, 6 resmi web link, 0 tassyklanan API. Provider audit and conditional plan: PROVIDER_AUDIT.md. Actual Android test/build evidence: RELEASE_REPORT.md.

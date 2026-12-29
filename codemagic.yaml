@@ -46,6 +46,8 @@ workflows:
             fi
           fi
           sdk_ready || { echo "Required official SDK 37.0 packages are missing" >&2; exit 1; }
+      - name: Configure optional company Firebase metadata (debug)
+        script: python3 scripts/configure_firebase.py debug
       - name: Test, lint, and build debug APK
         script: |
           set -eu
@@ -114,6 +116,8 @@ workflows:
             fi
           fi
           sdk_ready || { echo "Required official SDK 37.0 packages are missing" >&2; exit 1; }
+      - name: Configure optional company Firebase metadata (release)
+        script: python3 scripts/configure_firebase.py release
       - name: Test, lint, and build signed release APK
         script: |
           set -eu

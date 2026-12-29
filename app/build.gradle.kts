@@ -4,6 +4,9 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Only company-supplied Firebase metadata enables GPS. No shared secret, no production config in Git.
+if (file("google-services.json").isFile) apply(plugin = "com.google.gms.google-services")
+
 val releaseSigningNames = listOf("DAF_KEYSTORE_FILE", "DAF_KEYSTORE_PASSWORD", "DAF_KEY_ALIAS", "DAF_KEY_PASSWORD")
 val releaseSigningValues = releaseSigningNames.associateWith { providers.environmentVariable(it).orNull }
 val hasReleaseSigning = releaseSigningValues.values.all { !it.isNullOrBlank() }
@@ -23,9 +26,10 @@ android {
         applicationId = "tm.dafcargo.asia"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0-alpha"
+        versionCode = 2
+        versionName = "0.2.0-alpha"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -46,9 +50,10 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Keep the first internal alpha build unminified. R8 verification
+            // could not complete within the available host resources.
+            isMinifyEnabled = false
+            isShrinkResources = false
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("persistentRelease")
         }
     }
@@ -66,6 +71,13 @@ ksp {
 }
 
 dependencies {
+    implementation("org.maplibre.gl:android-sdk-opengl:13.8.1")
+    // BoM 35.3.0 Auth25 emits Kotlin 2.4 metadata, incompatible with AGP 9.4's
+    // built-in Kotlin 2.2.10. This stable BoM pins compatible official binaries.
+    implementation(platform("com.google.firebase:firebase-bom:34.11.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     val composeBom = platform("androidx.compose:compose-bom:2025.10.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)
@@ -74,7 +86,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.activity:activity-compose:1.11.0")
