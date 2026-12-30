@@ -51,7 +51,6 @@ import tm.dafcargo.asia.chat.currentChatPoint
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.Job
-import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -181,7 +180,7 @@ class MainActivity:ComponentActivity(){
             active.mapNotNull{row->
                 val index=if(indices.containsKey(row.fromCountry))indices[row.fromCountry] else {
                     val loaded=if(row.fromCountry in listOf("TM","IR","TJ","UZ","KZ","KG","AF","PK","CN","AZ","TR"))runCatching{
-                        context.assets.open("geonames/"+row.fromCountry+".tsv.gz").use{stream->CityIndex.read(GZIPInputStream(stream).reader(Charsets.UTF_8))}
+                        context.assets.open("geonames/"+row.fromCountry+".tsv").use{stream->CityIndex.read(stream.reader(Charsets.UTF_8))}
                     }.getOrNull() else null
                     indices[row.fromCountry]=loaded;loaded
                 }
