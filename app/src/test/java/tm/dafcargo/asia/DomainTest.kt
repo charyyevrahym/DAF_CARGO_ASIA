@@ -40,6 +40,6 @@ class DomainTest {
     @Test fun urlSafety(){listOf("http://x.com","javascript:alert(1)","https://a@x.com","https://x.com:444/","file:///data","https://x.com/ bad").forEach{assertNull(safeHttpsUrl(it))};assertNotNull(safeHttpsUrl("https://x.com/load"))}
     @Test fun sourceDeepLinks(){assertTrue(SourceId.YUKON.urlFor("IR","TJ").endsWith("iran-tajikistan"));assertTrue(SourceId.YUKON.urlFor("TM","UZ").endsWith("turkmenistan-uzbekistan"));assertEquals(SourceId.YUKON.website,SourceId.YUKON.urlFor("TJ","IR"))}
     @Test fun dellaRestriction(){assertFalse(SourceId.DELLA.routeAllowed("IR","TJ"));assertFalse(SourceId.DELLA.routeAllowed("TM","AF"));assertTrue(SourceId.DELLA.routeAllowed("TM","UZ"))}
-    @Test fun allProvidersFailClosed(){assertEquals(9,Providers.policies.size);assertEquals(0,Providers.authorizedCount);Providers.policies.forEach{p->try{approvedTransport(p,"https://example.com/");fail("network gate must reject")}catch(_:IllegalStateException){}}}
+    @Test fun allProvidersFailClosed(){assertEquals(10,Providers.policies.size);assertEquals(1,Providers.authorizedCount);Providers.policies.forEach{p->try{approvedTransport(p,"https://example.com/");fail("network gate must reject")}catch(_:IllegalStateException){}}}
     @Test fun allRequestedCountries(){listOf("TM","IR","TJ","UZ","KZ","KG","AF","PK","CN","AZ","TR").forEach{assertTrue(Countries.valid(it))}}
 }

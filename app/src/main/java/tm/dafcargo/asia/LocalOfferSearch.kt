@@ -20,7 +20,7 @@ data class NearPickup(val point:GeoPoint,val measuredAt:Long,val expiresAt:Long)
 }
 private val combiningMarks=Regex("\\p{M}")
 private val whitespace=Regex("\\s+")
-private fun placeKey(name:String)=Normalizer.normalize(name.trim(),Normalizer.Form.NFKD).replace(combiningMarks,"").lowercase(Locale.ROOT).replace(whitespace," ")
+private fun placeKey(name:String)=Normalizer.normalize(name.trim(),Normalizer.Form.NFKD).replace(combiningMarks,"").replace("\u200c","").replace('ي','ی').replace('ك','ک').lowercase(Locale.ROOT).replace(whitespace," ")
 /** Exact city alias + country; ambiguous aliases are deliberately not resolved. */
 class CityIndex private constructor(private val entries:Map<String,GeoPoint?>) {
     fun find(city:String):GeoPoint?=entries[placeKey(city)]

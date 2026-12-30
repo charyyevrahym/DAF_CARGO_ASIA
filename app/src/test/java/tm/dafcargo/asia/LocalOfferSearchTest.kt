@@ -22,5 +22,5 @@ class LocalOfferSearchTest {
     @Test fun filterPriceUsesExactCurrency(){val f=LocalOfferFilter("900","USD",true);assertTrue(f.accepts(record()));assertFalse(f.accepts(record("899")));assertFalse(f.accepts(record(currency="EUR")));assertFalse(f.accepts(record(price="")));assertFalse(f.accepts(record(contact="")))}
     @Test fun invalidPriceDoesNotPass(){assertFalse(LocalOfferFilter("NaN").accepts(record()));assertFalse(LocalOfferFilter("0").accepts(record()))}
     @Test fun defaultDoesNotInventContact(){assertTrue(LocalOfferFilter().accepts(record(price="",contact="")))}
-    @Test fun webOnlyCountries(){assertEquals("https://flagma.kz/gruzy.html",SourceId.FLAGMA.urlFor("KZ","TM"));assertEquals("https://flagma-tj.com/ru/gruzy.html",SourceId.FLAGMA.urlFor("TJ","IR"));assertEquals(0,Providers.authorizedCount)}
+    @Test fun webOnlyCountries(){assertEquals("https://flagma.kz/gruzy.html",SourceId.FLAGMA.urlFor("KZ","TM"));assertEquals("https://flagma-tj.com/ru/gruzy.html",SourceId.FLAGMA.urlFor("TJ","IR"));assertEquals(1,Providers.authorizedCount)}
 }

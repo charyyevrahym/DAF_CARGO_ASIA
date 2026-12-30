@@ -339,7 +339,7 @@ class MainActivity:ComponentActivity(){
             Page.SOURCES->LazyColumn(Modifier.fillMaxSize().padding(pad),contentPadding=PaddingValues(horizontal=14.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 item{Title(l.t("Resmi ýük çeşmeleri","Официальные источники"))}
                 item{Section{
-                    BadgeLabel(l.t("0 API · ${Providers.policies.size} resmi saýt","0 API · ${Providers.policies.size} официальных сайтов"),Gold)
+                    BadgeLabel(l.t("${Providers.authorizedCount} resmi API · ${Providers.policies.size} çeşme","${Providers.authorizedCount} официальный API · ${Providers.policies.size} источников"),Gold)
                     Text("${Countries.name(filter.fromCountry,ru).ifBlank{"*"}} → ${Countries.name(filter.toCountry,ru).ifBlank{"*"}}",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                     Text(l.t("Brauzerde dowam et, filtrleri saýtda tassykla. YukOn üçin 3 ugur, FLAGMA üçin ýurt saýty açylýar.","Продолжите в браузере и проверьте фильтры. YukOn: 3 маршрута, FLAGMA: сайт страны."),style=MaterialTheme.typography.bodySmall,color=Muted)
                 }}
@@ -348,14 +348,15 @@ class MainActivity:ComponentActivity(){
                         Row(verticalAlignment=Alignment.CenterVertically){
                             Icon(ImageVector.vectorResource(R.drawable.ic_language),null,tint=Mint,modifier=Modifier.size(25.dp))
                             Text(p.id.title,modifier=Modifier.weight(1f).padding(start=10.dp),fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
-                            BadgeLabel(l.t("WEB","САЙТ"),Mint)
+                            BadgeLabel(if(p.access==ProviderAccess.PUBLIC_READ_ONLY_MCP)"MCP" else l.t("WEB","САЙТ"),Mint)
                         }
                         Text(if(ru)p.reasonRu else p.reasonTk,color=Muted,style=MaterialTheme.typography.bodySmall)
                         if(p.id==SourceId.COM_STIL) Text(l.t("Saýtda mugt ugur abunalary bar; çeşmäniň öz bildirişini sazlap bolýar.","На сайте есть бесплатные подписки на маршруты; настройте уведомления там."),color=Mint,style=MaterialTheme.typography.bodySmall)
                         if(p.id==SourceId.YUKON) Text(l.t("Eýran → Täjigistan, Türkmenistan ↔ Özbegistan","Иран → Таджикистан, Туркменистан ↔ Узбекистан"),color=Mint,style=MaterialTheme.typography.bodySmall)
                         val allowed=p.id.routeAllowed(filter.fromCountry,filter.toCountry)
                         if(!allowed)Text(l.t("Bu ugur DELLA-nyň ýurt çäklendirmelerine gabat gelmeýär.","Маршрут ограничен правилами DELLA."),color=Red)
-                        Button(onClick={if(p.id==SourceId.DELLA)showDella=true else open(p.id.urlFor(filter.fromCountry,filter.toCountry))},
+                        if(p.id==SourceId.BIJACK)BijackSourceContent(l,filter,offerFilter,near!=null,::open)
+                        else Button(onClick={if(p.id==SourceId.DELLA)showDella=true else open(p.id.urlFor(filter.fromCountry,filter.toCountry))},
                             enabled=allowed,modifier=Modifier.fillMaxWidth()){
                             Text(l.t("Resmi gözlegi aç","Открыть официальный поиск"),Modifier.weight(1f));Icon(ImageVector.vectorResource(R.drawable.ic_open_external),null)
                         }
@@ -453,6 +454,69 @@ class MainActivity:ComponentActivity(){
     Text(lab,Modifier.weight(1f),color=Muted,style=MaterialTheme.typography.bodySmall)
     Text(value,Modifier.weight(1f),color=col,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.bodySmall)
 }}
+@Composable private fun BijackSourceContent(l:L,filter:SearchFilter,offer:LocalOfferFilter,near:Boolean,onOpen:(String)->Unit){
+    val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val foreground=lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val query=bijackQuery(filter)
+    val unsupported=bijackUnsupportedFilters(filter,offer,near)
+    var rows by remember(filter,offer,near){mutableStateOf<List<BijackCargo>>(emptyList())}
+    var status by remember(filter,offer,near){mutableStateOf("")}
+    var busy by remember(filter,offer,near){mutableStateOf(false)}
+    var fetchedAt by remember(filter,offer,near){mutableLongStateOf(0L)}
+    var job by remember{mutableStateOf<Job?>(null)}
+    DisposableEffect(foreground,filter,offer,near){onDispose{job?.cancel();job=null;rows=emptyList();busy=false;fetchedAt=0L;status=""}}
+    LaunchedEffect(fetchedAt){
+        if(fetchedAt>0){delay(120_000);rows=emptyList();status="STALE"}
+    }
+    if(query==null)Text(l.t("Eýran ↔ TM/TJ/UZ/KZ/KG/AF/PK/AZ/TR ugurlary üçin ýurtlary saýla.","Выберите маршрут Иран ↔ TM/TJ/UZ/KZ/KG/AF/PK/AZ/TR."),color=Muted,style=MaterialTheme.typography.bodySmall)
+    if(unsupported)Text(l.t("Bu çeşmede agram, ýükleniş senesi, baha, kontakt we GPS filtri tassyklanmaýar. Ol filtrleri aýyr.","Источник не подтверждает вес, дату погрузки, ставку, контакт и GPS-фильтр. Снимите эти фильтры."),color=Gold,style=MaterialTheme.typography.bodySmall)
+    Button(onClick={
+        val q=query?:return@Button
+        rows=emptyList();status="";busy=true;fetchedAt=0
+        job=scope.launch{
+            try{
+                val found=BijackClient.public().search(q)
+                val matched=withContext(Dispatchers.IO){
+                    val indices=mutableMapOf<String,CityIndex>()
+                    for(country in bijackCountries.keys+"IR"+"CN"){
+                        runCatching{ctx.assets.open("geonames/"+country+".tsv").use{CityIndex.read(it.reader(Charsets.UTF_8))}}.getOrNull()?.let{indices[country]=it}
+                    }
+                    if(indices.size!=11)throw BijackFailure("CITY_INDEX")
+                    found.filter{bijackMatches(it,filter,indices)}
+                }
+                rows=matched;fetchedAt=System.currentTimeMillis();status=if(matched.isEmpty())"EMPTY" else "OK"
+            }catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:BijackFailure){status=if(e.code=="RATE")"RATE:${e.waitSeconds?:30}" else e.code}
+            catch(_:Exception){status="NETWORK"}
+            finally{busy=false}
+        }
+    },enabled=query!=null&&filter.valid()&&!unsupported&&foreground&&!busy,modifier=Modifier.fillMaxWidth()){
+        Text(if(busy)l.t("Gözlenýär…","Поиск…")else l.t("Hakyky ýükleri gözle","Найти реальные грузы"))
+    }
+    Text(l.t("Diňe resmi MCP-den 20-e çenli netije. Şäherler GeoNames bilen barlanýar; näbelli ýerler görkezilmeýär. Maglumat saklanmaýar, awtomatiki gözleg ýok.","До 20 результатов из официального MCP. Города проверяются по GeoNames; неизвестные исключаются. Без сохранения и фонового поиска."),color=Muted,style=MaterialTheme.typography.labelSmall)
+    if(status.isNotBlank())Text(when{
+        status=="OK"->l.t("Tassyklanan ugur: ${rows.size} · 2 min","Совпало по маршруту: ${rows.size} · 2 мин")
+        status=="EMPTY"->l.t("Bu jogapda laýyk ýazgy ýok. Bu tutuş bazarda ýük ýok diýmek däl.","В этом ответе нет совпадений; это не означает отсутствия грузов на бирже.")
+        status=="STALE"->l.t("Maglumat köne. Täzeden gözle.","Данные устарели. Повторите поиск.")
+        status.startsWith("RATE:")->l.t("Çäk: ${status.substringAfter(":")} sek garaş.","Лимит: подождите ${status.substringAfter(":")} сек.")
+        else->l.t("Çeşme jogaby tassyklanmady ($status).","Ответ источника не подтверждён ($status).")
+    },color=if(status=="OK")Mint else Gold,style=MaterialTheme.typography.bodySmall)
+    for(c in rows){
+        HorizontalDivider(color=Border)
+        Text(bijackDisplayCity(c.origin,l.ru)+" → "+bijackDisplayCity(c.destination,l.ru),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+        Text(c.origin+" → "+c.destination,color=Muted,style=MaterialTheme.typography.labelSmall)
+        DataRow(l.t("Ýük","Груз"),bijackDisplayGoods(c.goods,l.ru))
+        val trailer=bijackTrailer(c.loader)
+        DataRow(l.t("Tirkeg","Кузов"),if(trailer==Trailer.OTHER)c.loader else if(l.ru)trailer.ru else trailer.tk)
+        DataRow(l.t("Ýerleşdirilen wagty","Опубликовано"),c.announced.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")))
+        Text(l.t("Agram, baha we kontakt: näbelli. Asyl sahypada tassykla.","Вес, ставка и контакт: не указаны. Проверьте на оригинальной странице."),color=Muted,style=MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick={onOpen(c.url)},modifier=Modifier.fillMaxWidth()){Text(l.t("Asyl ýük sahypasy","Оригинальное объявление"))}
+    }
+    TextButton(onClick={onOpen("https://bijack.ir/loadboard/international/")}){Text(l.t("Resmi web gözlegi","Официальный веб-поиск"))}
+}
+
 @Composable private fun LoadCard(r:FreightRecord,l:L,onOpen:()->Unit,onFavorite:()->Unit,nearKm:Double?=null){val f=r.domain();Section {
     Row(verticalAlignment=Alignment.CenterVertically){
         Column(Modifier.weight(1f)){
@@ -676,13 +740,13 @@ class MainActivity:ComponentActivity(){
             Title(l.t("Howpsuzlyk","Безопасность"))
             DataRow(l.t("Hasap","Аккаунт"),l.t("Gerek däl","Не требуется"))
             DataRow(l.t("Maglumat","Данные"),l.t("Şu telefonda","На этом телефоне"))
-            DataRow(l.t("API","API"),l.t("Rugsat ýok · 0/${Providers.policies.size}","Нет разрешения · 0/${Providers.policies.size}"),Gold)
+            DataRow(l.t("API","API"),l.t("Bijack mugt MCP · ${Providers.authorizedCount}/${Providers.policies.size}","Bijack бесплатный MCP · ${Providers.authorizedCount}/${Providers.policies.size}"),Gold)
             Text(l.t("Programmada umumy gizlin API açary ýok. Üçünji tarap saýtlarynda olaryň öz giriş düzgünleri bolup biler.","В приложении нет общего секретного API-ключа. На сторонних сайтах действуют их собственные правила входа."),color=Muted,style=MaterialTheme.typography.bodySmall)
         }}
         item{Section{
             Title("DAF CARGO ASIA")
             Text(l.t("Kompaniýanyň içerki programmasy. DAF ýa-da ýük biržalary bilen resmi hyzmatdaşlyk tassyklanmady.","Внутреннее приложение компании. Официальное партнёрство с DAF или грузовыми биржами не подтверждено."),color=Muted,style=MaterialTheme.typography.bodySmall)
-            Text("ATLAS · 0.6.0-alpha",style=MaterialTheme.typography.labelSmall,color=Muted)
+            Text("ATLAS · 0.6.1-alpha",style=MaterialTheme.typography.labelSmall,color=Muted)
         }}
     }
     if(edit)ModalBottomSheet(onDismissRequest={edit=false},containerColor=Panel,modifier=Modifier.testTag("atlas_truck_sheet")){

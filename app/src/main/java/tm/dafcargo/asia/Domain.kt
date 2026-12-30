@@ -44,7 +44,8 @@ enum class SourceId(val title: String, val website: String) {
     YUKON("YukOn Logistics","https://yukon.uz/ru/search/load"),
     TARGO("TARGO","https://targo.uz/ru/yuk-topish"),
     FLAGMA("FLAGMA","https://flagma.uz/ru/gruzy.html"),
-    ARIBERI("Ariberi","https://ariberi.com/gruzy");
+    ARIBERI("Ariberi","https://ariberi.com/gruzy"),
+    BIJACK("Bijack · Eýran","https://bijack.ir/loadboard/international/");
     fun urlFor(from: String,to: String): String {
         if(this == FLAGMA) return when(from.ifBlank{to}){
             "KZ"->"https://flagma.kz/gruzy.html"
