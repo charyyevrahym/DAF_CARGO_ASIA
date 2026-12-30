@@ -24,7 +24,7 @@ Official endpoint https://mcp.bijack.ir/mcp, transport HTTPS JSON-RPC Streamable
 - destination تاجیکستان (TJ): 5 ýazgy, Kotlin parser/geolocation filtering 5 IR→TJ.
 - destination ترکمنستان (TM): 5 ýazgy, Kotlin parser 5 IR→TM.
 - origin ترکمنستان (TM): 3 ýazgy, Kotlin parser 3 TM→IR.
-- Kotlin **asyl OkHttp client** bilen cloud göni live request (host-yň rugsatly proxy we system CA truststore): 20 real records, 13 IR→TJ match. Ilkinji host TLS/network probe NETWORK, system CA bilen dogry tassyklanan TLS ulanylanda üstünlik. Android TLS standard saklanýar, hiç hili insecure TLS ýok.
+- Kotlin **asyl OkHttp client** bilen cloud göni live request (host-yň rugsatly proxy we system CA truststore): 3 aýratyn ugur: IR→TM 20 alnan/15 match, TM→IR 3/3, IR→TJ 20/13. Üçüsi PASS. Ilkinji host TLS/network probe NETWORK, system CA bilen dogry tassyklanan TLS ulanylanda üstünlik. Android TLS standard saklanýar, hiç hili insecure TLS ýok.
 - Birleşdirilen origin Iran country we destination query synagynda zero; şonuň üçin daşary ýurt ady boýunça bir dar query + local exact city/country match. Ýurt barada provider raw field ýok; GeoNames index-de diňe ýeke ýurt bilen gabat gelýän şäherler kabul edilýär. Näbelli şäher ýa-da iki manyly alias ret edilýär.
 - Hakyky mysallar: [Oşnawiýe → Duşenbe](https://bijack.ir/loadboard/customer-cargo/73966/), [Yspyhan → Aşgabat](https://bijack.ir/loadboard/customer-cargo/73327/), [Aşgabat → Tebes](https://bijack.ir/loadboard/customer-cargo/71774/). Ýerleşdirilen wagtdaky public listing, häzir hem boş bolmagy kepil däl; ulanyjy asyl sahypada tassyklar.
 

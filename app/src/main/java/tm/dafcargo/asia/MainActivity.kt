@@ -341,7 +341,7 @@ class MainActivity:ComponentActivity(){
                 item{Section{
                     BadgeLabel(l.t("${Providers.authorizedCount} resmi API · ${Providers.policies.size} çeşme","${Providers.authorizedCount} официальный API · ${Providers.policies.size} источников"),Gold)
                     Text("${Countries.name(filter.fromCountry,ru).ifBlank{"*"}} → ${Countries.name(filter.toCountry,ru).ifBlank{"*"}}",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                    Text(l.t("Brauzerde dowam et, filtrleri saýtda tassykla. YukOn üçin 3 ugur, FLAGMA üçin ýurt saýty açylýar.","Продолжите в браузере и проверьте фильтры. YukOn: 3 маршрута, FLAGMA: сайт страны."),style=MaterialTheme.typography.bodySmall,color=Muted)
+                    Text(l.t("Bijack programmadaky hakyky gözleg. Beýleki çeşmeler brauzerde; filtrleri saýtda tassykla.","Bijack: реальные грузы в приложении. Остальные источники — в браузере; проверьте фильтры."),style=MaterialTheme.typography.bodySmall,color=Muted)
                 }}
                 items(Providers.policies,key={it.id.name}){p->
                     Section{
