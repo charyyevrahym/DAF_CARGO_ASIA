@@ -17,12 +17,15 @@ Code3 `71e0aa9` esas hökmünde alyndy. Rahym Code3-de hakyky telefonda Firebase
 - **UI:** garaňky status/navigation bar üçin explicit dark SystemBarStyle (ak icon), edge-to-edge inset saklandy. Code4 sahypa wersiýasy täzelendi.
 
 ## Synag
-- Ýerli JUnit: 116/116, Kotlin 2.3.21 compiler bilen garaşsyz JVM barlagy (107 actual source unit tests + FirebaseGpsCloud-dan üýtgemedik validation helper definitions çykarylyp 9 test). Bu AGP/Android build däl.
+- Resmi Android Gradle `:app:testDebugUnitTest`: **116/116**, 7 suite; 0 failure/error/skip. Garaşsyz Kotlin 2.3.21 JVM barlagy hem 116/116 (107 actual source + 9 üýtgemedik FirebaseGpsCloud validation helper). Debug we Release Kotlin compilation tamamlandy.
 - Firestore official local emulator v1.21.0: 100 GPS/cost + 76 chat = **176/176**, hakyky rule bytes; synthetic test identities, production däl.
 - Firebase config Python: 6/6.
 - MapLibre binary bytecode root-cause barlagy, OSM HTTPS public generic tile 200, Kotlin bilen ChatLocation actual Android API classpath compile geçirildi.
 - Device smoke: täze MapView constructor, SQLite media/metadata roundtrip testleri ýazyldy; hakyky Android enjamy bolmansoň instrumentation ýerine ýetirilmedi.
-- Android Gradle build/Lint: Barlag dowam edýär; jemleýji netije aşakda täzelener.
+- Gradle `:app:testDebugUnitTest :app:assembleRelease :app:lintRelease`: **BUILD SUCCESSFUL**, 7m10s, 76 tasks (30 executed, 46 up-to-date). Full release Lint: **0 errors, 19 warnings, 1 hint**. Commit durability warnings deliberately retained; no lint suppression added. Initial parallel Gradle daemon unexpectedly stopped on cloud host; serial run completed.
+- Release APK unsigned: **36 633 799 bytes**, SHA256 `3c18b2607111e84ac5439d593e5f79542b8144ef2daf4797162520aff1761c77`. Package/version verified with aapt, ZIP CRC, `zipalign -c -P16 4` PASS; 6 native ELF PT_LOAD >= 16 384 bytes, ARM64 + x86_64 PASS. Production signature requires existing company keystore in Codemagic.
+- Gradle `:app:lintDebug :app:assembleDebugAndroidTest`: **BUILD SUCCESSFUL**, 5m39s; 61 tasks (38 executed, 2 from cache, 21 up-to-date). Full debug Lint: **0 errors, 19 warnings, 1 hint**. 17 Android instrumentation test cases compiled and test APK assembled (1 267 594 bytes); physical execution not performed.
+- Release file size öňki 36 617 427 bytes → 36 633 799 bytes (+16 372 bytes, ~0.045%); CPU/RAM/batareýa üçin ölçeg däl. `codemagic.yaml`, manifest, SDK/dependencies we Firebase rule/index faýllary öňki bilen deň; release rules SHA256 `cc838295de113f4b132b5427ad2eaaa7790ace29d35c700a550e4fc7ae0d93f1`. No signed production build, no device tests or regional availability claim.
 
 ## Telefon üçin Code4 pilot
 1. Codemagic `main` / `android-signed`, öňki gol açary; APK-ny Code3 üstüne gurnaň. Eýe/sürüji jübütligini aýyrmaň.
