@@ -1,12 +1,12 @@
 # DAF CARGO ASIA
 
-**0.6.0-alpha · Code 6 · ATLAS PREMIUM** — kompaniýa sürüjileri üçin içerki Android programma (Google Play däl).
+**0.6.1-alpha · Code 7 · ATLAS PREMIUM** — kompaniýa sürüjileri üçin içerki Android programma (Google Play däl).
 Türkmençe / Русский. Login, programma abunasy, VPS, Termux, Telegram ýok.
 
 ## Häzirki işleýän funksiýalar
 
 - Gözleg: Aziýa ýurtlary, şäher, tirkeg, agram, sene, ýük görnüşi; gaýdyş ugry.
-- 9 resmi ýük saýtyna geçiş (8-siniň web salgysy cloud HEAD 200; Ariberi 403). **Hiç bir çeşmä rugsatly awtomatiki API baglanyşygy tassyklanmady (0/9).** Bu bazarda ýük ýok diýmek däl.
+- 10 çeşme: **Bijack — resmi mugt public read-only MCP, 1/10 hakyky feed;** galan 9 web-only. IR→TJ, IR→TM we TM→IR live Kotlin synagy geçdi; asyl sahypada elýeterliligi tassykla. Agram/baha/kontakt MCP jogabynda ýok, emeli maglumat ýok.
 - Eýran → Täjigistan, Türkmenistan ↔ Özbegistan üçin tassyklanan YukOn gözleg salgylary.
 - Kompaniýanyň öz rugsatly maglumatyny elde ýa-da JSON faýly arkaly goşmak; Room/SQLite; gaýtalanyşy bölmek; möhleti geçenleri aýyrmak; saýlananlar.
 - Ýerli ýazgylar üçin baha/walýuta/kontakt filtrleri, sürüjiniň bir gezeklik GPS-i boýunça şäher merkezine göni 1–500 km aralyk (GeoNames; road distance däl), çatda saýlanan ýük paýlaşmak.
@@ -16,7 +16,7 @@ Türkmençe / Русский. Login, programma abunasy, VPS, Termux, Telegram ý
 
 ## GPS we internet
 - Bir APK-da eýe/sürüji režimi, diňe sürüjiniň iş saparyndaky açyk razylygy bilen GPS. MapLibre + OSM; hereketde 30 sekunt, tassyklanan duruşda 5 minut maksatly GPS paýlaşyş aralygy.
-- Firebase Spark, bir gezeklik pairing, owner-only client read; Code3-de ulanyjynyň telefon synagy Firebase/GPS/tekstli çaty tassyklady; Code4/Code5/Code6 we ýurtlardaky tor synagy entek tassyklanmady. Sazlama bolmasa GPS OFF.
+- Firebase Spark, bir gezeklik pairing, owner-only client read; Code3-de ulanyjynyň telefon synagy Firebase/GPS/tekstli çaty tassyklady; Code4–Code7 we ýurtlardaky tor synagy entek tassyklanmady. Sazlama bolmasa GPS OFF.
 - Android default-network observe (Wi-Fi / mobil / VPN); VPN APK içinde ýok; TLS/Tor routing üýtgemeýär. SQLite GPS/sapar/çykdajy draft; diňe açyk rugsatly çykdajy paýlaşylýar, offline nobat gaýtalanmazdan sync.
 - [GPS ulanyş we Firebase sazlama](docs/GPS_OPERATIONS.md) · [Firestore howpsuzlyk](docs/GPS_FIREBASE.md) · [Internet dikeldişi](docs/NETWORK_RECOVERY.md).
 
@@ -33,8 +33,8 @@ Türkmençe / Русский. Login, programma abunasy, VPS, Termux, Telegram ý
 Codemagic → bu repository → branch `main`.
 
 - `android-debug`: diňe synag; aýratyn `tm.dafcargo.asia.debug` paket.
-- `android-signed`: kompaniýa üçin `tm.dafcargo.asia` paket. Codemagic-da bir gezek ygtybarly, hemişelik kompaniýa keystore-y `daf_cargo_asia` reference bilen sazlaň. Açar ýa-da parol GitHub-a ýerleşdirilmeli däl. Geljekde şol bir açar we package ID, ýokarlanýan versionCode saklansyn. Sürüjilere diňe şol açar bilen gol çekilen release APK paýlansyn; öňki APK-ny aýyrmak gerek däl. Code6 64-bit ARM64 we x86_64 ABI. GPS açylmagy üçin kompaniýanyň Firebase JSON metadata-syny aýratyn Codemagic variable arkaly sazla.
+- `android-signed`: kompaniýa üçin `tm.dafcargo.asia` paket. Codemagic-da bir gezek ygtybarly, hemişelik kompaniýa keystore-y `daf_cargo_asia` reference bilen sazlaň. Açar ýa-da parol GitHub-a ýerleşdirilmeli däl. Geljekde şol bir açar we package ID, ýokarlanýan versionCode saklansyn. Sürüjilere diňe şol açar bilen gol çekilen release APK paýlansyn; öňki APK-ny aýyrmak gerek däl. Code7 64-bit ARM64 we x86_64 ABI. GPS açylmagy üçin kompaniýanyň Firebase JSON metadata-syny aýratyn Codemagic variable arkaly sazla.
 
-[Taýýarlyk meýilnamasy](docs/PROJECT_PLAN.md) · [Çeşme auditi](docs/PROVIDER_AUDIT.md) · [Kompaniýa maglumat importy](docs/COMPANY_IMPORT.md) · [Code6 ýük gözlegi we hasabat](docs/RELEASE_REPORT_CODE6.md) · [Code5 ATLAS tehniki hasabat](docs/RELEASE_REPORT_CODE5.md) · [Code4 tehniki hasabat](docs/RELEASE_REPORT_CODE4.md) · [Code3 öňki hasabat](docs/RELEASE_REPORT.md)
+[Taýýarlyk meýilnamasy](docs/PROJECT_PLAN.md) · [Çeşme auditi](docs/PROVIDER_AUDIT.md) · [Kompaniýa maglumat importy](docs/COMPANY_IMPORT.md) · [Code7 hakyky ýük feed-i we audit](docs/LIVE_FREIGHT_AUDIT_2026-12-30.md) · [Code6 ýük gözlegi we hasabat](docs/RELEASE_REPORT_CODE6.md) · [Code5 ATLAS tehniki hasabat](docs/RELEASE_REPORT_CODE5.md) · [Code4 tehniki hasabat](docs/RELEASE_REPORT_CODE4.md) · [Code3 öňki hasabat](docs/RELEASE_REPORT.md)
 
 Independent internal app; no affiliation with DAF or the listed freight exchanges is represented.
