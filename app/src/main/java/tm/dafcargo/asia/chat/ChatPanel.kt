@@ -23,6 +23,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
+import tm.dafcargo.asia.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -41,11 +44,11 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val mint=Color(0xFF78E0C1)
-private val panel=Color(0xFF14202A)
-private val ownBubble=Color(0xFF204537)
-private val muted=Color(0xFFA3B4BE)
-private val gold=Color(0xFFEAC486)
+private val mint=Color(0xFF49DFAA)
+private val panel=Color(0xFF181E22)
+private val ownBubble=Color(0xFF1D493A)
+private val muted=Color(0xFFA1AFB6)
+private val gold=Color(0xFFEDC27A)
 private fun tr(ru:Boolean,tk:String,r:String)=if(ru)r else tk
 private fun stamp(ms:Long)=runCatching{Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))}.getOrDefault("—")
 private fun timeReceipt(r:Receipt,ru:Boolean)=when(r){
@@ -238,9 +241,11 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
     }
     Column(modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-            Column(Modifier.weight(1f)){
-                Text(tr(ru,"Şahsy habarlar","Личный чат"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                Text(if(driverMode)tr(ru,"Ulag eýesi","Владелец")else tr(ru,"Sürüji","Водитель"),color=muted)
+            Box(Modifier.size(42.dp).background(Color(0xFF143329),RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){
+                Text(if(driverMode)tr(ru,"E","В")else tr(ru,"S","В"),color=mint,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)
+            }
+            Column(Modifier.weight(1f).padding(start=10.dp)){
+                Text(if(driverMode)tr(ru,"Ulag eýesi","Владелец")else tr(ru,"Sürüji","Водитель"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                 Text(if(feedOnline)tr(ru,"Baglanyşdy","Связь установлена")else tr(ru,"Offline / garaşylýar","Офлайн / ожидание"),color=if(feedOnline)mint else gold,style=MaterialTheme.typography.labelSmall)
                 presence?.takeIf{!it.fromCache&&it.error==null}?.lastSeenAtMillis?.let{seen->
                     Text(tr(ru,"Soňky işjeňlik: ","Был(а) активен: ")+stamp(seen),style=MaterialTheme.typography.labelSmall,color=muted)
@@ -260,9 +265,18 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
         if(driverMode) Text(tr(ru,"Ulag sürýän wagty telefony ulanmaň.","Не пользуйтесь телефоном за рулём."),
             color=gold,style=MaterialTheme.typography.labelSmall)
         if(!safe) return@Column
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-            TextButton(onClick={limit=(limit+80).coerceAtMost(ChatLimits.MAX_HISTORY)}){Text(tr(ru,"Öňki habarlar","Старые сообщения"))}
-            TextButton(onClick={showClear=true}){Text(tr(ru,"Ýerli taryhy arassala","Очистить локальную историю"))}
+        var menu by remember{mutableStateOf(false)}
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+            Text(tr(ru,"Şahsy çat","Личный чат"),color=muted,style=MaterialTheme.typography.labelMedium)
+            Box{
+                TextButton(onClick={menu=true}){Text("⋮",style=MaterialTheme.typography.titleLarge)}
+                DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
+                    DropdownMenuItem(text={Text(tr(ru,"Öňki habarlar","Старые сообщения"))},onClick={menu=false;limit=(limit+80).coerceAtMost(ChatLimits.MAX_HISTORY)})
+                    DropdownMenuItem(text={Text(tr(ru,"Ýerli taryhy arassala","Очистить локальную историю"))},onClick={menu=false;showClear=true})
+                    if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(ctx,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                        DropdownMenuItem(text={Text(tr(ru,"Bildiriş rugsady","Разрешить уведомления"))},onClick={menu=false;notifications.launch(Manifest.permission.POST_NOTIFICATIONS)})
+                }
+            }
         }
         lazyMessageList(messages,uid,listState,ru,Modifier.weight(1f),::open)
         if(playing)OutlinedButton(onClick={playback.stop();playing=false}){Text(tr(ru,"Sesi duruz","Остановить звук"))}
@@ -275,22 +289,24 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
             }
         }
         error?.let{Text(it,color=gold,style=MaterialTheme.typography.bodySmall)}
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+            FilledTonalIconButton(onClick={showAttach=true},modifier=Modifier.size(48.dp)){
+                Icon(ImageVector.vectorResource(R.drawable.ic_attach),tr(ru,"Paýlaş","Вложение"))
+            }
             OutlinedTextField(text,{text=it.take(ChatLimits.MAX_TEXT)},modifier=Modifier.weight(1f),maxLines=3,
-                label={Text(tr(ru,"Habar","Сообщение"))})
-            Button(onClick={if(ChatLimits.validText(text))enqueue(MessageKind.TEXT,text.trim())},
-                enabled=ChatLimits.validText(text)){Text(tr(ru,"Ugrat","Отпр."))}
-        }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            FilledTonalButton(onClick={showAttach=true},modifier=Modifier.weight(1f)){Text("+")}
-            FilledTonalButton(onClick={
+                placeholder={Text(tr(ru,"Habar","Сообщение"),maxLines=1)},shape=RoundedCornerShape(14.dp))
+            FilledTonalIconButton(onClick={
                 if(recording){media=voice.finish();recording=false}
                 else if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)mic.launch(Manifest.permission.RECORD_AUDIO)
                 else runCatching{voice.start{scope.launch{if(recording){media=voice.finish();recording=false}}};recording=true}
                     .onFailure{notifyError(tr(ru,"Ses ýazylmady.","Запись не началась."))}
-            },modifier=Modifier.weight(2f)){Text(if(recording)tr(ru,"Duruz","Стоп")else tr(ru,"Ses","Голос"))}
-            if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(ctx,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
-                TextButton(onClick={notifications.launch(Manifest.permission.POST_NOTIFICATIONS)}){Text(tr(ru,"Bildiriş","Увед."))}
+            },modifier=Modifier.size(48.dp)){
+                Icon(ImageVector.vectorResource(if(recording)R.drawable.ic_stop_recording else R.drawable.ic_voice),if(recording)tr(ru,"Sesi duruz","Остановить запись")else tr(ru,"Ses ýaz","Записать голос"),tint=if(recording)gold else mint)
+            }
+            FilledIconButton(onClick={if(ChatLimits.validText(text))enqueue(MessageKind.TEXT,text.trim())},
+                enabled=ChatLimits.validText(text),modifier=Modifier.size(48.dp)){
+                Icon(ImageVector.vectorResource(R.drawable.ic_send),tr(ru,"Habar ugrat","Отправить сообщение"))
+            }
         }
         Text(tr(ru,"Faýl ≤256 KB · Fon bildirişleri gijigip biler.","Файл ≤256 КБ · фоновые уведомления могут задерживаться."),
             style=MaterialTheme.typography.labelSmall,color=muted)
@@ -355,13 +371,13 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
 }
 
 @Composable private fun lazyMessageList(messages:List<LocalMessage>,uid:String?,state:androidx.compose.foundation.lazy.LazyListState,ru:Boolean,modifier:Modifier,open:(LocalMessage)->Unit){
-    LazyColumn(modifier.fillMaxWidth().background(Color(0xFF0E171E),RoundedCornerShape(14.dp)).padding(8.dp),
+    LazyColumn(modifier.fillMaxWidth().background(Color(0xFF11171B),RoundedCornerShape(14.dp)).padding(8.dp),
         state=state,verticalArrangement=Arrangement.spacedBy(8.dp)){
         if(messages.isEmpty())item{Text(tr(ru,"Habar ýok","Сообщений нет"),color=muted,modifier=Modifier.padding(12.dp))}
         items(messages,key={it.id}){m->
             val own=m.senderUid==uid
             Box(Modifier.fillMaxWidth(),contentAlignment=if(own)Alignment.CenterEnd else Alignment.CenterStart){
-                Column(Modifier.fillMaxWidth(.85f).background(if(own)ownBubble else panel,RoundedCornerShape(12.dp)).padding(10.dp)){
+                Column(Modifier.fillMaxWidth(.85f).background(if(own)ownBubble else Color(0xFF222C33),RoundedCornerShape(12.dp)).padding(10.dp)){
                     when(m.kind){
                         MessageKind.TEXT,MessageKind.FREIGHT->Text(m.text)
                         MessageKind.LOCATION->Text(tr(ru,"Ýerleşýän ýer: ","Геолокация: ")+m.lat+", "+m.lon)

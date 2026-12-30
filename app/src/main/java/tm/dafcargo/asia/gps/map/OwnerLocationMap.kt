@@ -370,7 +370,7 @@ fun OwnerLocationMap(
             key(current) {
                 AndroidView(
                     factory = { current.view },
-                    modifier = Modifier.fillMaxWidth().height(300.dp)
+                    modifier = Modifier.fillMaxWidth().height(260.dp)
                 )
             }
             if (current.mapIssue) {

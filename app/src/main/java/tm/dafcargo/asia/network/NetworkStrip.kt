@@ -25,12 +25,12 @@ import tm.dafcargo.asia.gps.ui.CargoApplication
         LinkKind.OTHER->t("Başga tor","Другая сеть")
     }
     val health=when{
-        !n.connected->t("OFFLINE · ýazgylar telefonda","OFFLINE · данные на телефоне")
-        !n.reading.validated->t("Internet tassyklanmady","Интернет не подтверждён")
-        else->t("Tor tassyklanyldy","Сеть подтверждена")
+        !n.connected->"OFFLINE"
+        !n.reading.validated->t("Tor tassyklanmady","Сеть не проверена")
+        else->"ONLINE"
     }
-    val color=if(n.connected&&n.reading.validated)Color(0xFF78E0C1) else Color(0xFFEAC486)
-    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=5.dp),horizontalArrangement=Arrangement.SpaceBetween){
+    val color=if(n.connected&&n.reading.validated)Color(0xFF49DFAA) else Color(0xFFEDC27A)
+    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=3.dp),horizontalArrangement=Arrangement.SpaceBetween){
         Text("$label · "+if(n.reading.vpn)"VPN ON" else "VPN OFF",modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         Text(health,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,color=color)
     }

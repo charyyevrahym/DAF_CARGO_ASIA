@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,17 +52,17 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val Bg=Color(0xFF0C1118)
-private val Panel=Color(0xFF14202A)
-private val Raised=Color(0xFF1D2B36)
-private val Border=Color(0xFF30414E)
-private val Mint=Color(0xFF78E0C1)
-private val Gold=Color(0xFFEAC486)
-private val Text=Color(0xFFF0F5F6)
-private val Muted=Color(0xFFA3B4BE)
-private val Red=Color(0xFFF5A0A4)
-private val Dark=darkColorScheme(primary=Mint,onPrimary=Color(0xFF10251F),secondary=Gold,
-    background=Bg,onBackground=Text,surface=Panel,onSurface=Text,surfaceVariant=Raised,onSurfaceVariant=Muted,outline=Border,error=Red)
+private val Bg=Color(0xFF0E1215)
+private val Panel=Color(0xFF181E22)
+private val Raised=Color(0xFF232B30)
+private val Border=Color(0xFF2C363C)
+private val Mint=Color(0xFF49DFAA)
+private val Gold=Color(0xFFEDC27A)
+private val Text=Color(0xFFF2F6F7)
+private val Muted=Color(0xFFA1AFB6)
+private val Red=Color(0xFFF0A29B)
+private val Dark=darkColorScheme(primary=Mint,onPrimary=Color(0xFF0B241A),secondary=Gold,
+    background=Bg,onBackground=Text,surface=Panel,onSurface=Text,surfaceVariant=Raised,onSurfaceVariant=Muted,outline=Border,error=Red,primaryContainer=Color(0xFF143329),onPrimaryContainer=Mint,secondaryContainer=Raised,onSecondaryContainer=Text)
 private class L(val ru:Boolean){fun t(tk:String,rus:String)=if(ru)rus else tk}
 private enum class Page{SEARCH,SOURCES,GPS,CHAT,FAVORITES,COST,SETTINGS}
 class MainActivity:ComponentActivity(){
@@ -76,8 +77,8 @@ class MainActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle=SystemBarStyle.dark(android.graphics.Color.rgb(12,17,24)))
-        setContent { MaterialTheme(colorScheme=Dark) { CargoApp(intent?.getBooleanExtra("open_chat",false)==true,chatRequest) } }
+            navigationBarStyle=SystemBarStyle.dark(android.graphics.Color.rgb(14,18,21)))
+        setContent { MaterialTheme(colorScheme=Dark, shapes=Shapes(extraSmall=RoundedCornerShape(6.dp),small=RoundedCornerShape(10.dp),medium=RoundedCornerShape(14.dp),large=RoundedCornerShape(16.dp),extraLarge=RoundedCornerShape(20.dp))) { CargoApp(intent?.getBooleanExtra("open_chat",false)==true,chatRequest) } }
     }
 }
 
@@ -90,10 +91,11 @@ class MainActivity:ComponentActivity(){
     val snackbar=remember { SnackbarHostState() }
     var ru by rememberSaveable { mutableStateOf(store.russian()) }
     val l=L(ru)
-    var page by rememberSaveable { mutableStateOf(if(openChat)Page.CHAT else Page.SEARCH) }
+    var page by rememberSaveable { mutableStateOf(if(openChat)Page.CHAT else Page.GPS) }
     LaunchedEffect(chatRequest){if(chatRequest>0)page=Page.CHAT}
     var profile by remember { mutableStateOf(store.load()) }
     var filter by remember { mutableStateOf(SearchFilter()) }
+    var extraFilters by rememberSaveable { mutableStateOf(false) }
     val all by dao.observe().collectAsStateWithLifecycle(initialValue=emptyList())
     val watch by dao.watchFlow().collectAsStateWithLifecycle(initialValue=null)
     var showAdd by remember { mutableStateOf(false) }
@@ -148,49 +150,37 @@ class MainActivity:ComponentActivity(){
         Triple(Page.SETTINGS,Icons.Outlined.Settings,l.t("Sazlama","Настройки")))
     Scaffold(containerColor=Bg,snackbarHost={SnackbarHost(snackbar)},topBar={
         Column {
-        Row(Modifier.fillMaxWidth().background(Bg).statusBarsPadding().padding(horizontal=16.dp,vertical=12.dp),
+        Row(Modifier.fillMaxWidth().background(Bg).statusBarsPadding().padding(horizontal=16.dp,vertical=6.dp),
             verticalAlignment=Alignment.CenterVertically){
-            Box(Modifier.size(42.dp).background(Color(0xFF203D36),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){
-                Icon(ImageVector.vectorResource(R.drawable.ic_truck),null,tint=Mint,modifier=Modifier.size(26.dp))
+            Box(Modifier.size(36.dp).background(Color(0xFF1B3D33),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){
+                Icon(ImageVector.vectorResource(R.drawable.ic_truck),null,tint=Mint,modifier=Modifier.size(22.dp))
             }
             Column(Modifier.weight(1f).padding(start=11.dp)){
                 Text("DAF CARGO ASIA",fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
-                Text(l.t("KOMPANIÝA · LOGISTIKA","КОМПАНИЯ · ЛОГИСТИКА"),style=MaterialTheme.typography.labelSmall,color=Muted)
+                Text(l.t("Ulag dolandyryşy","Управление рейсом"),style=MaterialTheme.typography.labelSmall,color=Muted)
             }
-            TextButton(onClick={ru=!ru;store.language(ru)}) { Text(if(ru)"TM" else "RU",fontWeight=FontWeight.Bold) }
+            TextButton(onClick={ru=!ru;store.language(ru)},modifier=Modifier.testTag("atlas_language")) { Text(if(ru)"TM" else "RU",fontWeight=FontWeight.Bold) }
         }
         NetworkStrip(ru)
         }
     },bottomBar={
-        NavigationBar(containerColor=Panel,tonalElevation=0.dp){
+        NavigationBar(containerColor=Color(0xFF151C21),tonalElevation=0.dp){
             navs.forEach{(p,icon,name)->
-                NavigationBarItem(selected=page==p||((page==Page.SOURCES||page==Page.FAVORITES)&&p==Page.SEARCH),onClick={page=p},icon={Icon(icon,null)},label={
+                NavigationBarItem(modifier=Modifier.testTag("atlas_nav_"+p.name),selected=page==p||((page==Page.SOURCES||page==Page.FAVORITES)&&p==Page.SEARCH),onClick={page=p},icon={Icon(icon,null)},label={
                     Text(name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall)
-                },colors=NavigationBarItemDefaults.colors(indicatorColor=Raised,selectedIconColor=Mint,selectedTextColor=Mint,unselectedIconColor=Muted,unselectedTextColor=Muted))
+                },colors=NavigationBarItemDefaults.colors(indicatorColor=Color(0xFF1B3D33),selectedIconColor=Mint,selectedTextColor=Mint,unselectedIconColor=Muted,unselectedTextColor=Muted))
             }
         }
     }){pad->
         when(page){
-            Page.SEARCH->LazyColumn(Modifier.fillMaxSize().padding(pad),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Page.SEARCH->LazyColumn(Modifier.fillMaxSize().padding(pad),contentPadding=PaddingValues(horizontal=14.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 item {
-                    Box(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(18.dp)).border(1.dp,Border,RoundedCornerShape(18.dp)).padding(16.dp)){
-                        Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-                            Row(verticalAlignment=Alignment.CenterVertically){
-                                Column(Modifier.weight(1f)){
-                                    Text(l.t("Halkara ýük gözlegi","Международные грузы"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-                                    Text(l.t("Aziýa · Eýran · Täjigistan · Türkmenistan","Азия · Иран · Таджикистан · Туркменистан"),color=Muted,style=MaterialTheme.typography.bodySmall)
-                                }
-                                BadgeLabel("0/6 API",Gold)
-                            }
-                            Text(l.t("Hakyky ýükler resmi saýtlarda. Bu programma rugsatsyz maglumat ýygnamaýar.","Реальные грузы на официальных сайтах. Приложение не собирает данные без разрешения."),color=Muted,style=MaterialTheme.typography.bodySmall)
-                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                OutlinedButton(onClick={filter=filter.copy(fromCountry="IR",toCountry="TJ",fromCity="",toCity="")},modifier=Modifier.weight(1f)){Text("IR → TJ")}
-                                OutlinedButton(onClick={filter=filter.copy(fromCountry="TM",toCountry="UZ",fromCity="",toCity="")},modifier=Modifier.weight(1f)){Text("TM → UZ")}
-                            }
-                            OutlinedButton(onClick={page=Page.FAVORITES},modifier=Modifier.fillMaxWidth()){
-                                Icon(ImageVector.vectorResource(R.drawable.ic_bookmark),null);Spacer(Modifier.width(8.dp));Text(l.t("Saýlanan ýükler","Избранные грузы")+" · "+selected.size)
-                            }
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Column(Modifier.weight(1f)){
+                            Text(l.t("Ýük gözlegi","Поиск грузов"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                            Text(l.t("Resmi çeşmeler · ýerli ýazgylar","Официальные источники · локальные записи"),color=Muted,style=MaterialTheme.typography.labelSmall)
                         }
+                        IconButton(onClick={page=Page.FAVORITES},modifier=Modifier.testTag("atlas_favorites")){Icon(ImageVector.vectorResource(R.drawable.ic_bookmark),l.t("Saýlanan ýükler","Избранные грузы"),tint=Mint)}
                     }
                 }
                 item{Section {
@@ -198,10 +188,20 @@ class MainActivity:ComponentActivity(){
                         Title(l.t("Ugry saýla","Выберите маршрут"),Modifier.weight(1f))
                         IconButton(onClick={filter=filter.reversed()}){Icon(ImageVector.vectorResource(R.drawable.ic_swap_v),l.t("Gaýdyş ugry","Обратный маршрут"),tint=Mint)}
                     }
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        listOf("IR" to "TJ","TM" to "UZ","UZ" to "TM").forEach{(from,to)->
+                            OutlinedButton(onClick={filter=filter.copy(fromCountry=from,toCountry=to,fromCity="",toCity="")},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=3.dp)){Text("$from → $to",style=MaterialTheme.typography.labelMedium)}
+                        }
+                    }
                     CountrySelect(l.t("Nireden","Откуда"),filter.fromCountry,true,l){filter=filter.copy(fromCountry=it)}
                     Field(l.t("Şäher (islege görä)","Город (необязательно)"),filter.fromCity){filter=filter.copy(fromCity=it)}
                     CountrySelect(l.t("Nirä","Куда"),filter.toCountry,true,l){filter=filter.copy(toCountry=it)}
                     Field(l.t("Şäher (islege görä)","Город (необязательно)"),filter.toCity){filter=filter.copy(toCity=it)}
+                    OutlinedButton(onClick={extraFilters=!extraFilters},modifier=Modifier.fillMaxWidth().testTag("atlas_filters")){
+                        val activeExtras=listOf(filter.pickupFrom,filter.pickupTo,filter.maxTons,filter.query).count{it.isNotBlank()}+if(filter.trailer!=Trailer.ANY)1 else 0
+                        Text(l.t("Goşmaça filtrler","Дополнительные фильтры")+(if(activeExtras>0)" · $activeExtras" else ""),Modifier.weight(1f));Text(if(extraFilters)"−" else "+")
+                    }
+                    if(extraFilters||!valid){
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         Field(l.t("Ýükleniş: başy","Погрузка: с"),filter.pickupFrom,Modifier.weight(1f),"YYYY-MM-DD"){filter=filter.copy(pickupFrom=it)}
                         Field(l.t("Ýükleniş: soňy","Погрузка: до"),filter.pickupTo,Modifier.weight(1f),"YYYY-MM-DD"){filter=filter.copy(pickupTo=it)}
@@ -210,10 +210,17 @@ class MainActivity:ComponentActivity(){
                     Field(l.t("Maks. agram (t)","Макс. вес (т)"),filter.maxTons){filter=filter.copy(maxTons=it)}
                     Field(l.t("Ýüküň görnüşi","Вид груза"),filter.query){filter=filter.copy(query=it)}
                     if(profile.trailer!=Trailer.ANY || profile.maxTons.isNotBlank()) TextButton(onClick={filter=filter.copy(trailer=profile.trailer,maxTons=profile.maxTons)}){Text(l.t("Ulag sazlamalaryny ulan","Применить параметры машины"))}
+                    }
                     if(!valid) Text(l.t("Senäni we agramy barla.","Проверьте даты и вес."),color=Red,style=MaterialTheme.typography.bodySmall)
-                    Button(onClick={page=Page.SOURCES},enabled=valid,modifier=Modifier.fillMaxWidth().height(48.dp)){Icon(ImageVector.vectorResource(R.drawable.ic_language),null);Spacer(Modifier.width(8.dp));Text(l.t("Resmi saýtlarda gözle","Искать на официальных сайтах"))}
+                    Button(onClick={page=Page.SOURCES},enabled=valid,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Icon(ImageVector.vectorResource(R.drawable.ic_language),null);Spacer(Modifier.width(8.dp));Text(l.t("Resmi saýtlarda gözle","Искать на официальных сайтах"))}
                     OutlinedButton(onClick={filter=filter.reversed()},modifier=Modifier.fillMaxWidth()){Icon(ImageVector.vectorResource(R.drawable.ic_swap_h),null);Spacer(Modifier.width(8.dp));Text(l.t("Gaýdyş ýükleri","Обратные грузы"))}
                 }}
+                item{Row(verticalAlignment=Alignment.CenterVertically){
+                    Title(l.t("Ýerli ýazgylar","Локальные записи"),Modifier.weight(1f))
+                    BadgeLabel(matched.size.toString(),Mint)
+                }}
+                if(matched.isEmpty()) item{EmptyCard(l,l.t("Laýyk ýerli ýazgy ýok","Нет подходящих локальных записей"),l.t("Bu resmi biržalarda ýük ýok diýmek däl. Resmi gözlegi aç ýa-da öz rugsatly ýazgyňy goş.","Это не означает, что на биржах нет грузов. Откройте официальный поиск или добавьте разрешённую запись."))}
+                items(matched,key={it.id}){r->LoadCard(r,l,onOpen={detail=r},onFavorite={scope.launch{dao.favorite(r.id,!r.favorite)}})}
                 item{Section{
                     Row(verticalAlignment=Alignment.CenterVertically){
                         Column(Modifier.weight(1f)){
@@ -237,17 +244,11 @@ class MainActivity:ComponentActivity(){
                         TextButton(onClick={scope.launch{dao.changeWatch(w.copy(enabled=false));LocalAlerts.disable(context)}}){Text(l.t("Yzarlamagy duruz","Отключить"),color=Gold)}
                     }
                 }}
-                item{Row(verticalAlignment=Alignment.CenterVertically){
-                    Title(l.t("Ýerli ýazgylar","Локальные записи"),Modifier.weight(1f))
-                    BadgeLabel(matched.size.toString(),Mint)
-                }}
-                if(matched.isEmpty()) item{EmptyCard(l,l.t("Laýyk ýerli ýazgy ýok","Нет подходящих локальных записей"),l.t("Bu resmi biržalarda ýük ýok diýmek däl. Resmi gözlegi aç ýa-da öz rugsatly ýazgyňy goş.","Это не означает, что на биржах нет грузов. Откройте официальный поиск или добавьте разрешённую запись."))}
-                items(matched,key={it.id}){r->LoadCard(r,l,onOpen={detail=r},onFavorite={scope.launch{dao.favorite(r.id,!r.favorite)}})}
                 item { OutlinedButton(onClick={showAdd=true},modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.Add,null);Spacer(Modifier.width(8.dp));Text(l.t("Öz rugsatly ýazgym","Добавить свою запись"))}
                     OutlinedButton(onClick={showImport=true},enabled=!importing,modifier=Modifier.fillMaxWidth()){Icon(ImageVector.vectorResource(R.drawable.ic_file_open),null);Spacer(Modifier.width(8.dp));Text(l.t("Kompaniýadan JSON faýly","JSON-файл компании"))}
                 }
             }
-            Page.SOURCES->LazyColumn(Modifier.fillMaxSize().padding(pad),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Page.SOURCES->LazyColumn(Modifier.fillMaxSize().padding(pad),contentPadding=PaddingValues(horizontal=14.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 item{Title(l.t("Resmi ýük çeşmeleri","Официальные источники"))}
                 item{Section{
                     BadgeLabel(l.t("0 API · 6 resmi saýt","0 API · 6 официальных сайтов"),Gold)
@@ -274,16 +275,16 @@ class MainActivity:ComponentActivity(){
                     }
                 }
             }
-            Page.FAVORITES->LazyColumn(Modifier.fillMaxSize().padding(pad),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Page.FAVORITES->LazyColumn(Modifier.fillMaxSize().padding(pad),contentPadding=PaddingValues(horizontal=14.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 item{Title(l.t("Saýlanan ýükler","Избранные грузы"))}
                 item{Text(l.t("Diňe telefonda saklanýar. Möhleti geçen ýazgylar aýrylýar.","Хранятся на телефоне. Просроченные записи удаляются."),color=Muted)}
                 if(selected.isEmpty()) item{EmptyCard(l,l.t("Saýlanan ýük ýok","Нет избранных грузов"),l.t("Ýerli ýük kartynyň ýyldyzyna bas.","Нажмите звезду на карточке локального груза."))}
                 items(selected,key={it.id}){r->LoadCard(r,l,{detail=r},{scope.launch{dao.favorite(r.id,false)}})}
             }
-            Page.GPS->GpsPanel(ru,Modifier.padding(pad))
+            Page.GPS->GpsPanel(ru,Modifier.padding(pad),onChat={page=Page.CHAT},onSearch={page=Page.SEARCH},truckName=profile.truck.ifBlank{"DAF"},registration=profile.registration)
             Page.CHAT->ChatPanel(ru,Modifier.padding(pad))
             Page.COST->CostPage(l,profile,costFreight,Modifier.padding(pad))
-            Page.SETTINGS->ProfilePage(l,profile,Modifier.padding(pad)){p->
+            Page.SETTINGS->ProfilePage(l,profile,Modifier.padding(pad),onGps={page=Page.GPS},onSources={page=Page.SOURCES},onChat={page=Page.CHAT},onLanguage={ru=!ru;store.language(ru)}){p->
                 profile=p;store.save(p);scope.launch{snackbar.showSnackbar(l.t("Ulag sazlandy","Машина сохранена"))}
             }
         }
@@ -319,12 +320,12 @@ class MainActivity:ComponentActivity(){
 
 @Composable private fun Title(t:String,modifier:Modifier=Modifier){Text(t,modifier,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)}
 @Composable private fun BadgeLabel(t:String,c:Color){Box(Modifier.background(c.copy(alpha=.12f),RoundedCornerShape(7.dp)).padding(horizontal=9.dp,vertical=5.dp)){Text(t,color=c,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.labelSmall)}}
-@Composable private fun Section(content:@Composable ColumnScope.()->Unit){
-    Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(16.dp)).border(1.dp,Border,RoundedCornerShape(16.dp)).padding(14.dp),
+@Composable private fun Section(tone:Color=Panel,content:@Composable ColumnScope.()->Unit){
+    Column(Modifier.fillMaxWidth().background(tone,RoundedCornerShape(16.dp)).border(1.dp,Border,RoundedCornerShape(16.dp)).padding(12.dp),
         verticalArrangement=Arrangement.spacedBy(9.dp),content=content)
 }
 @Composable private fun Field(label:String,value:String,modifier:Modifier=Modifier,placeholder:String="",changed:(String)->Unit){
-    OutlinedTextField(value,{changed(it.take(1000))},modifier.fillMaxWidth(),label={Text(label)},placeholder={if(placeholder.isNotEmpty())Text(placeholder)},singleLine=true,shape=RoundedCornerShape(11.dp))
+    OutlinedTextField(value,{changed(it.take(1000))},modifier.fillMaxWidth(),label={Text(label)},placeholder={if(placeholder.isNotEmpty())Text(placeholder)},singleLine=true,shape=RoundedCornerShape(10.dp),colors=OutlinedTextFieldDefaults.colors(focusedContainerColor=Color(0xFF11171B),unfocusedContainerColor=Color(0xFF11171B)))
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun CountrySelect(label:String,code:String,any:Boolean,l:L,changed:(String)->Unit){
@@ -491,8 +492,16 @@ class MainActivity:ComponentActivity(){
     DisposableEffect(freightId){onDispose{if(loadFlag.value){val value=latestDraft.value;app.ioScope.launch{runCatching{store.save(value)}}}}}
     val result=if(draft.confirmed)calculateCost(draft.distance,draft.consumption,draft.fuelPrice,draft.road,draft.gross)else null
     val paired=app.gpsCloud.cachedDriverLink()
-    LazyColumn(modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        item{Title(l.t("Ýol çykdajylary","Расходы на рейс"))}
+    LazyColumn(modifier.fillMaxSize(),contentPadding=PaddingValues(horizontal=14.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+        item{
+            Text(l.t("Ýol çykdajylary","Расходы на рейс"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+        }
+        item{Section(Color(0xFF172923)){
+            Text(l.t("ÇAKLAMA ARASSA GIRDEJI","РАСЧЁТНАЯ ЧИСТАЯ ВЫРУЧКА"),color=Muted,style=MaterialTheme.typography.labelMedium)
+            Text(result?.net?.let{"${it.toPlainString()} ${draft.currency}"}?:"—",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,color=if((result?.net?.signum()?:0)<0)Red else Mint)
+            DataRow(l.t("Arassa / km","Чистыми / км"),result?.netPerKm?.let{"${it.toPlainString()} ${draft.currency}/km"}?:"—",Mint)
+            DataRow(l.t("Jemi çykdajy","Всего расходы"),result?.total?.let{"${it.toPlainString()} ${draft.currency}"}?:"—")
+        }}
         item{Section {
             if(freight!=null)Text("${freight.fromCity} → ${freight.toCity}",fontWeight=FontWeight.Bold)
             Text(l.t("Aralygy hakyky ugur boýunça giriz. Walýuta awtomatiki öwrülmeýär. Hasap telefonda saklanýar.","Введите фактическое расстояние. Валюта не конвертируется. Расчёт сохраняется на телефоне."),color=Muted,style=MaterialTheme.typography.bodySmall)
@@ -508,9 +517,7 @@ class MainActivity:ComponentActivity(){
             }
         }}
         item{Section {
-            Text(l.t("ÇAKLAMA ARASSA GIRDEJI","РАСЧЁТНАЯ ЧИСТАЯ ВЫРУЧКА"),color=Muted,style=MaterialTheme.typography.labelSmall)
-            Text(result?.net?.let{"${it.toPlainString()} ${draft.currency}"}?:"—",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold,color=if((result?.net?.signum()?:0)<0)Red else Mint)
-            HorizontalDivider(color=Border)
+            Title(l.t("Hasabyň jemleri","Детали расчёта"))
             DataRow(l.t("Ýangyç","Топливо"),result?.fuel?.let{"${it.toPlainString()} ${draft.currency}"}?:"—")
             DataRow(l.t("Ýol we beýleki","Дорога и прочие"),result?.road?.let{"${it.toPlainString()} ${draft.currency}"}?:"—")
             DataRow(l.t("Jemi çykdajy","Всего расходы"),result?.total?.let{"${it.toPlainString()} ${draft.currency}"}?:"—",Gold)
@@ -545,26 +552,35 @@ class MainActivity:ComponentActivity(){
         dismissButton={TextButton(onClick={confirmShare=false}){Text(l.t("Ýatyr","Отмена"))}})
 }
 
-@Composable private fun ProfilePage(l:L,profile:DriverProfile,modifier:Modifier,save:(DriverProfile)->Unit){
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun ProfilePage(l:L,profile:DriverProfile,modifier:Modifier,onGps:()->Unit,onSources:()->Unit,onChat:()->Unit,onLanguage:()->Unit,save:(DriverProfile)->Unit){
+    var edit by rememberSaveable{mutableStateOf(false)}
     var p by remember(profile){mutableStateOf(profile)}
     val legal=p.truck.length<=80&&p.registration.length<=40&&
         (p.maxTons.isBlank()||positiveDecimal(p.maxTons)!=null)&&
         (p.consumption.isBlank()||positiveDecimal(p.consumption)!=null)&&
         (p.fuelPrice.isBlank()||nonnegativeDecimal(p.fuelPrice)!=null)&&
         (p.toll.isBlank()||nonnegativeDecimal(p.toll)!=null)
-    LazyColumn(modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        item{Title(l.t("Meniň ulagym","Моя машина"))}
+    LazyColumn(modifier.fillMaxSize(),contentPadding=PaddingValues(horizontal=14.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+        item{Text(l.t("Sazlamalar","Настройки"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)}
         item{Section{
-            Field(l.t("Ulag modeli","Модель тягача"),p.truck){p=p.copy(truck=it.take(80))}
-            Field(l.t("Döwlet belgi (islege görä)","Госномер (необязательно)"),p.registration){p=p.copy(registration=it.take(40))}
-            TrailerSelect(p.trailer,l){p=p.copy(trailer=it)}
-            Field(l.t("Ýük göterijilik (t)","Грузоподъёмность (т)"),p.maxTons){p=p.copy(maxTons=it)}
-            Field(l.t("Ýangyç sarp ediş (l/100 km)","Расход топлива (л/100 км)"),p.consumption){p=p.copy(consumption=it)}
-            CurrencySelect(p.currency,l){p=p.copy(currency=it,fuelPrice="",toll="")}
-            Field(l.t("Ýangyç / l","Топливо / л"),p.fuelPrice){p=p.copy(fuelPrice=it)}
-            Field(l.t("Adaty ýol çykdajysy","Обычные дорожные расходы"),p.toll){p=p.copy(toll=it)}
-            if(!legal)Text(l.t("Sanlary barla.","Проверьте числа."),color=Red)
-            Button(onClick={save(p)},enabled=legal,modifier=Modifier.fillMaxWidth()){Text(l.t("Sazlamalary sakla","Сохранить настройки"))}
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Box(Modifier.size(46.dp).background(Color(0xFF143329),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Icon(ImageVector.vectorResource(R.drawable.ic_truck),null,tint=Mint)}
+                Column(Modifier.weight(1f).padding(start=12.dp)){
+                    Text(profile.truck.ifBlank{"DAF"},fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)
+                    Text(profile.registration.ifBlank{l.t("Döwlet belgi ýok","Госномер не указан")},color=Muted)
+                }
+            }
+            DataRow(l.t("Tirkeg","Прицеп"),if(l.ru)profile.trailer.ru else profile.trailer.tk)
+            DataRow(l.t("Ýük göterijilik","Грузоподъёмность"),profile.maxTons.ifBlank{"—"})
+            Button(onClick={p=profile;edit=true},modifier=Modifier.fillMaxWidth().testTag("atlas_edit_truck")){Text(l.t("Ulagy sazla","Настроить машину"))}
+        }}
+        item{Section{
+            Title(l.t("Programma","Приложение"))
+            OutlinedButton(onClick=onGps,modifier=Modifier.fillMaxWidth()){Text(l.t("Eýe / sürüji · birleşme","Владелец / водитель · подключение"))}
+            OutlinedButton(onClick=onChat,modifier=Modifier.fillMaxWidth()){Text(l.t("Çat we bildirişler","Чат и уведомления"))}
+            OutlinedButton(onClick=onLanguage,modifier=Modifier.fillMaxWidth()){Text(l.t("Dil · Türkmençe","Язык · Русский"))}
+            OutlinedButton(onClick=onSources,modifier=Modifier.fillMaxWidth()){Text(l.t("Ýük çeşmeleri","Источники грузов"))}
         }}
         item{Section{
             Title(l.t("Howpsuzlyk","Безопасность"))
@@ -576,7 +592,22 @@ class MainActivity:ComponentActivity(){
         item{Section{
             Title("DAF CARGO ASIA")
             Text(l.t("Kompaniýanyň içerki programmasy. DAF ýa-da ýük biržalary bilen resmi hyzmatdaşlyk tassyklanmady.","Внутреннее приложение компании. Официальное партнёрство с DAF или грузовыми биржами не подтверждено."),color=Muted,style=MaterialTheme.typography.bodySmall)
-            Text("0.4.0-alpha",style=MaterialTheme.typography.labelSmall,color=Muted)
+            Text("ATLAS · 0.5.0-alpha",style=MaterialTheme.typography.labelSmall,color=Muted)
         }}
+    }
+    if(edit)ModalBottomSheet(onDismissRequest={edit=false},containerColor=Panel,modifier=Modifier.testTag("atlas_truck_sheet")){
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Title(l.t("Ulag sazlamalary","Настройки машины"))
+            Field(l.t("Ulag modeli","Модель тягача"),p.truck){p=p.copy(truck=it.take(80))}
+            Field(l.t("Döwlet belgi (islege görä)","Госномер (необязательно)"),p.registration){p=p.copy(registration=it.take(40))}
+            TrailerSelect(p.trailer,l){p=p.copy(trailer=it)}
+            Field(l.t("Ýük göterijilik (t)","Грузоподъёмность (т)"),p.maxTons){p=p.copy(maxTons=it)}
+            Field(l.t("Ýangyç sarp ediş (l/100 km)","Расход топлива (л/100 км)"),p.consumption){p=p.copy(consumption=it)}
+            CurrencySelect(p.currency,l){p=p.copy(currency=it,fuelPrice="",toll="")}
+            Field(l.t("Ýangyç / l","Топливо / л"),p.fuelPrice){p=p.copy(fuelPrice=it)}
+            Field(l.t("Adaty ýol çykdajysy","Обычные дорожные расходы"),p.toll){p=p.copy(toll=it)}
+            if(!legal)Text(l.t("Sanlary barla.","Проверьте числа."),color=Red)
+            Button(onClick={save(p);edit=false},enabled=legal,modifier=Modifier.fillMaxWidth()){Text(l.t("Sazlamalary sakla","Сохранить настройки"))}
+        }
     }
 }
