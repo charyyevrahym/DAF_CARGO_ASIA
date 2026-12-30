@@ -34,7 +34,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import tm.dafcargo.asia.CargoDb
 import tm.dafcargo.asia.FreightRecord
-import tm.dafcargo.asia.gps.DriverNotice
 import tm.dafcargo.asia.gps.DriverTracker
 import tm.dafcargo.asia.gps.ui.CargoApplication
 import tm.dafcargo.asia.chat.cloud.*
@@ -72,14 +71,12 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
     var presence by remember{mutableStateOf<PeerPresence?>(null)}
     var now by remember{mutableLongStateOf(System.currentTimeMillis())}
     var uid by remember{mutableStateOf(cloud.currentUid)}
-    var parkedConfirmed by remember{mutableStateOf(false)}
     val driverMode=link?.driverUid==uid && uid!=null
-    val stationary=stationaryForChat(status.sharing,status.starting,status.notice in setOf(DriverNotice.PAUSED,DriverNotice.INTERRUPTED),
-        status.lastSample?.speedKmh,status.lastSample?.stoppedSinceMillis,status.lastSample?.measuredAtMillis,now,status.gpsAvailable&&status.notice==DriverNotice.SHARING)
-    val safe=resumed&&uid!=null&&link?.peer(uid.orEmpty())!=null&&(!driverMode||(status.initialized&&stationary&&parkedConfirmed))
+    val network by app.connection.state.collectAsStateWithLifecycle()
+    val safe=chatAvailable(resumed,uid,link)
     val safeNow by rememberUpdatedState(safe)
-    var text by remember{mutableStateOf("")}
-    var media by remember{mutableStateOf<MediaDraft?>(null)}
+    var text by remember(link?.generation){mutableStateOf("")}
+    var media by remember(link?.generation){mutableStateOf<MediaDraft?>(null)}
     var showAttach by remember{mutableStateOf(false)}
     var showLocation by remember{mutableStateOf(false)}
     var showFreight by remember{mutableStateOf(false)}
@@ -122,15 +119,15 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
         val listener=LifecycleEventObserver{_,event->
             if(event==Lifecycle.Event.ON_RESUME)resumed=true
             if(event==Lifecycle.Event.ON_PAUSE||event==Lifecycle.Event.ON_STOP){
-                resumed=false;recording=false;voice.cancel();playback.stop();playing=false;parkedConfirmed=false
+                resumed=false;ChatRuntime.visibleGeneration=null;recording=false;voice.cancel();playback.stop();playing=false
             }
         }
         lifecycle.addObserver(listener)
         onDispose{lifecycle.removeObserver(listener);voice.cancel();playback.stop();ChatRuntime.visibleGeneration=null}
     }
-    LaunchedEffect(resumed){
-        if(!resumed)return@LaunchedEffect
-        while(true){now=System.currentTimeMillis();delay(3000)}
+    LaunchedEffect(resumed,showLocation){
+        if(!resumed||!showLocation)return@LaunchedEffect
+        while(true){now=System.currentTimeMillis();delay(15_000)}
     }
     LaunchedEffect(resumed,rev){
         if(!resumed)return@LaunchedEffect
@@ -142,7 +139,7 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
             catch(_:Exception){error=tr(ru,"Baglanyşyk ýok, soň gaýtadan synanyşyň.","Связь недоступна, повторите позже.")}
         }
     }
-    LaunchedEffect(link,resumed){
+    LaunchedEffect(link,resumed,network.revision){
         feedOnline=false;presence=null
         val pair=link?:return@LaunchedEffect
         if(!resumed)return@LaunchedEffect
@@ -171,9 +168,8 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
     LaunchedEffect(safe,link){
         ChatRuntime.visibleGeneration=if(safe)link?.generation else null
         if(!safe){
-            voice.cancel();recording=false;playback.stop();playing=false;media=null;image=null
+            voice.cancel();recording=false;playback.stop();playing=false;image=null
             showAttach=false;showLocation=false;showFreight=false
-            if(driverMode&&!stationary)parkedConfirmed=false
         }
     }
     // Only items actually rendered while this foreground conversation is safe are eligible for read.
@@ -192,13 +188,20 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
     val notifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
         if(!granted)notifyError(tr(ru,"Bildiriş rugsady berilmedi.","Нет разрешения на уведомления."))
     }
+    val locationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){granted->
+        if(granted[Manifest.permission.ACCESS_FINE_LOCATION]==true)
+            notifyError(tr(ru,"GPS rugsady berildi. Ýerleşişi gaýtadan saýlaň.","Геолокация разрешена. Выберите её ещё раз."))
+        else notifyError(tr(ru,"Takyk GPS rugsady ýok. Koordinaty el bilen giriziň.","Нет точного GPS. Введите координаты вручную."))
+    }
     val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
         if(!granted)notifyError(tr(ru,"Mikrofona rugsat gerek.","Нужно разрешение на микрофон."))
         else notifyError(tr(ru,"Rugsat berildi. Ýazgyny başlaň.","Разрешение получено. Нажмите запись."))
     }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
-        if(uri!=null)scope.launch{
-            try{val picked=withContext(Dispatchers.IO){ChatMedia.pick(ctx,uri)};media=picked}
+        val generation=link?.generation
+        if(uri!=null&&generation!=null)scope.launch{
+            try{val picked=withContext(Dispatchers.IO){ChatMedia.pick(ctx,uri)}
+                if(link?.generation==generation && withContext(Dispatchers.IO){!store.isRevoked(generation)})media=picked}
             catch(_:Exception){notifyError(tr(ru,"Faýl görnüşi ýa-da ölçegi gabat gelenok (256 KB).","Тип или размер файла не подходит (256 КБ)."))}
         }
     }
@@ -254,18 +257,9 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
             error?.let{Text(it,color=gold)}
             return@Column
         }
-        if(driverMode&&!parkedConfirmed&&stationary){
-            Button(onClick={parkedConfirmed=true},modifier=Modifier.fillMaxWidth()){
-                Text(tr(ru,"Ulag durdy — çaty aç","Машина остановлена — открыть чат"))
-            }
-        }
-        if(!safe){
-            Box(Modifier.weight(1f).fillMaxWidth().background(panel,RoundedCornerShape(18.dp)).padding(18.dp),contentAlignment=Alignment.Center){
-                Text(tr(ru,"Howpsuzlyk üçin çat ulag doly duranda elýeterli. Ulagy sürýän wagty habar okamaň.",
-                    "Для безопасности чат доступен только на стоянке. Не читайте сообщения за рулём."),color=gold)
-            }
-            return@Column
-        }
+        if(driverMode) Text(tr(ru,"Ulag sürýän wagty telefony ulanmaň.","Не пользуйтесь телефоном за рулём."),
+            color=gold,style=MaterialTheme.typography.labelSmall)
+        if(!safe) return@Column
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
             TextButton(onClick={limit=(limit+80).coerceAtMost(ChatLimits.MAX_HISTORY)}){Text(tr(ru,"Öňki habarlar","Старые сообщения"))}
             TextButton(onClick={showClear=true}){Text(tr(ru,"Ýerli taryhy arassala","Очистить локальную историю"))}
@@ -309,12 +303,30 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
         }},confirmButton={TextButton(onClick={showAttach=false}){Text(tr(ru,"Ýap","Закрыть"))}})
     if(showLocation&&safe){
         var lat by remember{mutableStateOf("")};var lon by remember{mutableStateOf("")}
+        var requesting by remember{mutableStateOf(false)}
+        var fixError by remember{mutableStateOf(false)}
+        LaunchedEffect(requesting){
+            if(requesting){
+                val point=currentChatPoint(ctx)
+                if(point!=null){lat=point.first.toString();lon=point.second.toString()}
+                else fixError=true
+                requesting=false
+            }
+        }
         AlertDialog(onDismissRequest={showLocation=false},title={Text(tr(ru,"Ýeri el bilen paýlaş","Отправить точку вручную"))},
             text={Column{
                 val sample=status.lastSample
                 if(driverMode&&status.sharing&&sample!=null&&sample.active&&now-sample.measuredAtMillis in 0..120_000&&ChatLimits.validCoordinate(sample.lat,sample.lon)){
                     Button(onClick={lat=sample.lat.toString();lon=sample.lon.toString()}){Text(tr(ru,"Soňky GPS nokady","Последняя точка GPS"))}
                 }
+                OutlinedButton(onClick={
+                    if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED){
+                        fixError=false;requesting=true
+                    }else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
+                },enabled=!requesting,modifier=Modifier.fillMaxWidth()){
+                    Text(if(requesting)tr(ru,"GPS garaşylýar…","Ожидание GPS…")else tr(ru,"Häzirki ýerimi al","Получить мою геопозицию"))
+                }
+                if(fixError)Text(tr(ru,"GPS nokady alynmady. El bilen girizip bilersiňiz.","Не получена GPS-точка. Можно ввести вручную."),color=gold)
                 OutlinedTextField(lat,{lat=it.take(24)},label={Text(tr(ru,"Giňlik","Широта"))})
                 OutlinedTextField(lon,{lon=it.take(24)},label={Text(tr(ru,"Uzynlyk","Долгота"))})
                 Text(tr(ru,"Diňe saýlan nokadyňyz iberiler.","Отправляется только выбранная точка."),color=muted)

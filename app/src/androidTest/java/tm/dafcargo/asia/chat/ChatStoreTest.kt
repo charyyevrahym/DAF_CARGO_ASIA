@@ -37,6 +37,14 @@ class ChatStoreTest {
         s.ack(g,incoming.id,true)
         assertTrue(s.readIntents(g,"driver").isEmpty());assertTrue(s.history(g).first{it.id==incoming.id}.readAck)
     }
+    @Test fun mediaQueueAndMetadataRoundTrip()=withStore{s->
+        val bytes="%PDF-1.7".toByteArray()
+        val m=msg().copy(kind=MessageKind.FILE,text="",mime="application/pdf",filename="doc.pdf",bytes=bytes)
+        assertTrue(s.enqueue(m));assertTrue(s.hasPending(g,"driver"));assertArrayEquals(bytes,s.pending(g,"driver").single().bytes)
+        assertTrue(s.merge(m.copy(serverAt=123,receipt=Receipt.SENT)))
+        assertFalse(s.hasPending(g,"driver"));assertNull(s.awaitingReceipt(g,"driver").single().bytes)
+        assertArrayEquals(bytes,s.attachment(g,m.id)!!.bytes)
+    }
     @Test fun generationRevokedAndLateWriterDenied()=withStore{s->
         val m=msg();assertTrue(s.enqueue(m));s.revoke(g)
         assertTrue(s.history(g).isEmpty());assertFalse(s.enqueue(msg()))

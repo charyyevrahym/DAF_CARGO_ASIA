@@ -25,6 +25,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -131,6 +133,8 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier){
     val app=context.applicationContext as CargoApplication
     val cloud=app.gpsCloud
     val network by app.connection.state.collectAsStateWithLifecycle()
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val foreground=lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val tracker=remember{DriverTracker(context)}
     val store=remember{GpsUiStore(context)}
     val scope=rememberCoroutineScope()
@@ -152,22 +156,23 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier){
     }
     // Owner listener only while this panel is composed, and only for the owner's own UID.
     LaunchedEffect(ownerMode,ownerUid){ownerGps=null}
-    LaunchedEffect(ownerMode,ownerUid,cloud.configured,ownerRefresh,network.revision){
-        if(ownerMode&&ownerUid.isNotBlank()&&cloud.configured){
+    LaunchedEffect(ownerMode,ownerUid,cloud.configured,ownerRefresh,network.revision,foreground){
+        ownerGps=ownerGps?.copy(fromCache=true,costFromCache=true)
+        if(foreground&&ownerMode&&ownerUid.isNotBlank()&&cloud.configured){
             runCatching{cloud.signIn()}.onSuccess{uid->
                 if(uid==ownerUid)cloud.observe(uid).collect { ownerGps=it }
                 else{ownerUid="";store.ownerUid("");error=tr(ru,"Eýe enjamy täzeden sazlanmaly.","Нужно заново настроить устройство владельца.")}
             }.onFailure{if(it is kotlinx.coroutines.CancellationException)throw it;error=tr(ru,"Firebase elýeterli däl.","Firebase недоступен.")}
         }
     }
-    LaunchedEffect(ownerMode){
-        if(ownerMode)while(true){now=System.currentTimeMillis();delay(15_000)}
+    LaunchedEffect(ownerMode,foreground){
+        if(ownerMode&&foreground)while(true){now=System.currentTimeMillis();delay(15_000)}
     }
     // Verify a remembered driver pairing against server when online; misses due to connection
     // are not treated as verified rejection. Backend denies stale or revoked generations.
-    LaunchedEffect(ownerMode,binding,cloud.configured,network.revision){
+    LaunchedEffect(ownerMode,binding,cloud.configured,network.revision,foreground){
         val b=binding
-        if(!ownerMode&&b!=null&&cloud.configured){
+        if(foreground&&!ownerMode&&b!=null&&cloud.configured){
             runCatching{
                 val uid=cloud.signIn()
                 if(uid!=b.driver){tracker.revokePair(b.owner,b.generation);app.ioScope.launch { CostStore.get(context).cancelPair(b.owner,b.generation);ChatRuntime.revoke(context,b.generation) };store.binding(null);binding=null}
@@ -240,7 +245,7 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier){
                     Pill(if(!sample.active)tr(ru,"PAÝLAŞMA OFF","ПЕРЕДАЧА OFF") else if(stale)tr(ru,"KÖNE MAGLUMAT","УСТАРЕВШИЕ ДАННЫЕ") else tr(ru,"PAÝLAŞMA AÇYK","ПЕРЕДАЧА ВКЛЮЧЕНА"),if(stale)gold else if(sample.active)mint else muted)
                     val lat=sample.lat;val lon=sample.lon
                     if(lat!=null&&lon!=null&&lat.isFinite()&&lon.isFinite()&&lat in -90.0..90.0&&lon in -180.0..180.0){
-                        key(network.revision){OwnerLocationMap(lat,lon,Modifier.fillMaxWidth().height(270.dp),russian=ru)}
+                        key(network.revision){OwnerLocationMap(lat,lon,Modifier.fillMaxWidth(),russian=ru)}
                         LabelValue(tr(ru,"Soňky koordinat","Последняя координата"),"${number(lat,5)}, ${number(lon,5)}")
                     }
                     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
@@ -250,9 +255,10 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier){
                         }
                         Column(Modifier.weight(1f).background(Color(0xFF1D2B36),RoundedCornerShape(12.dp)).padding(12.dp)){
                             Text(tr(ru,"Geçilen ýol","Пробег"),color=muted)
-                            Text(number(sample.distanceMeters/1000.0)+" km",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                            Text(number(sample.distanceMeters/1000.0,2)+" km",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
                         }
                     }
+                    Text(tr(ru,"Tizlik GPS ýa-da iki ölçegiň aralygyndan; ýol GPS boýunça çaklama.","Скорость GPS или оценка по двум точкам; пробег приблизительный."),color=muted,style=MaterialTheme.typography.labelSmall)
                     LabelValue(tr(ru,"Duran wagty","Время стоянки"),elapsed(sample.stoppedSinceMillis,sample.measuredAtMillis,ru))
                     LabelValue(tr(ru,"Soňky GPS","Последний GPS"),if(sample.lat==null) "—" else stamp(sample.measuredAtMillis))
                     LabelValue(tr(ru,"Serwerde kabul edildi","Получено сервером"),stamp(sample.receivedAtMillis))

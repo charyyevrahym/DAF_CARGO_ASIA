@@ -63,9 +63,13 @@ internal class ChatStore(context:Context,name:String="cargo-chat.db"):SQLiteOpen
             if(old.senderUid!=m.senderUid||old.kind!=m.kind||old.createdAt!=m.createdAt||old.text!=m.text||
                 old.mime!=m.mime||old.filename!=m.filename||old.lat!=m.lat||old.lon!=m.lon||
                 !(old.bytes contentEquals m.bytes))return@tx false
+            val receipt=ChatLimits.advance(old.receipt,m.receipt)
+            val delivered=old.deliveredAck||m.deliveredAck
+            val read=old.readAck||m.readAck
+            if(old.serverAt==m.serverAt&&old.receipt==receipt&&old.deliveredAck==delivered&&old.readAck==read)return@tx true
             val v=ContentValues().apply{
-                put("server",m.serverAt);put("receipt",ChatLimits.advance(old.receipt,m.receipt).name)
-                put("delivered",if(old.deliveredAck||m.deliveredAck)1 else 0);put("read_ack",if(old.readAck||m.readAck)1 else 0)
+                put("server",m.serverAt);put("receipt",receipt.name)
+                put("delivered",if(delivered)1 else 0);put("read_ack",if(read)1 else 0)
             }
             db.update("messages",v,"generation=? AND id=?",arrayOf(m.generation,m.id));true
         }
@@ -84,10 +88,12 @@ internal class ChatStore(context:Context,name:String="cargo-chat.db"):SQLiteOpen
         if(revoked(db,g))return@tx
         db.update("messages",ContentValues().apply{put("delivered",1);if(read){put("read_ack",1);put("read_intent",0)}},"generation=? AND id=?",arrayOf(g,id));Unit
     }
-    private fun rows(where:String,args:Array<String>,order:String,limit:Int):List<LocalMessage>{
+    private fun rows(where:String,args:Array<String>,order:String,limit:Int,includeMedia:Boolean=false):List<LocalMessage>{
         val db=readableDatabase
         if(revoked(db,args[0]))return emptyList()
-        return db.query("messages",null,where,args,null,null,order,limit.toString()).use{c->buildList{while(c.moveToNext())add(c.message())}}
+        // Acknowledgement scans only need metadata; avoid decoding up to 50 large BLOBs.
+        val columns=if(includeMedia)null else arrayOf("generation","id","sender","kind","body","mime","filename","NULL AS media","lat","lon","duration","created","server","receipt","delivered","read_ack","notified")
+        return db.query("messages",columns,where,args,null,null,order,limit.toString()).use{c->buildList{while(c.moveToNext())add(c.message())}}
     }
     fun history(g:String,limit:Int=100):List<LocalMessage>{
         val db=readableDatabase
@@ -95,7 +101,12 @@ internal class ChatStore(context:Context,name:String="cargo-chat.db"):SQLiteOpen
         return db.rawQuery("SELECT generation,id,sender,kind,body,mime,filename,NULL AS media,lat,lon,duration,created,server,receipt,delivered,read_ack,notified FROM messages WHERE generation=? ORDER BY COALESCE(server,created) DESC,id DESC LIMIT ?",arrayOf(g,limit.coerceIn(1,ChatLimits.MAX_HISTORY).toString())).use{c->buildList{while(c.moveToNext())add(c.message())}}.reversed()
     }
     fun attachment(g:String,id:String):LocalMessage?=if(isRevoked(g))null else find(readableDatabase,g,id)
-    fun pending(g:String,uid:String)=rows("generation=? AND sender=? AND receipt='QUEUED'",arrayOf(g,uid),"created,id",20)
+    fun hasPending(g:String,uid:String):Boolean{
+        val db=readableDatabase
+        if(revoked(db,g))return false
+        return db.rawQuery("SELECT 1 FROM messages WHERE generation=? AND sender=? AND receipt='QUEUED' LIMIT 1",arrayOf(g,uid)).use{it.moveToFirst()}
+    }
+    fun pending(g:String,uid:String)=rows("generation=? AND sender=? AND receipt='QUEUED'",arrayOf(g,uid),"created,id",20,includeMedia=true)
     fun awaitingReceipt(g:String,uid:String)=rows("generation=? AND sender=? AND receipt IN ('SENT','DELIVERED')",arrayOf(g,uid),"created DESC",20)
     fun deliveries(g:String,uid:String)=rows("generation=? AND sender!=? AND delivered=0",arrayOf(g,uid),"created,id",30)
     fun unreads(g:String,uid:String)=rows("generation=? AND sender!=? AND read_ack=0",arrayOf(g,uid),"created,id",100)

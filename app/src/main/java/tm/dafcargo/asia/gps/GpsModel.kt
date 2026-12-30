@@ -56,8 +56,9 @@ internal class GpsAccumulator(initialDistance:Double=0.0, private val minimumMea
         const val MAX_DISTANCE=1_000_000_000.0
     }
     private var previous:Fix?=null
+    private var distanceAnchor:Fix?=null
     private var distance=initialDistance.coerceIn(0.0,MAX_DISTANCE)
-    private var stillCandidateAt:Long?=null
+    private var stillCandidateElapsed:Long?=null
     private var lastEmissionElapsed:Long?=null
     private var lastEmissionMotion:Motion?=null
     private var latest:Accumulated?=null
@@ -77,29 +78,51 @@ internal class GpsAccumulator(initialDistance:Double=0.0, private val minimumMea
         val uncertainty=if(continuous) max(5.0,hypot(prev!!.accuracy,fix.accuracy)) else fix.accuracy
         // Reject obviously bad position jumps rather than adding them or claiming movement.
         if(continuous && displacement > MAX_SPEED_MPS*(dt/1000.0)+uncertainty*2) return null
-        val speed=fix.speedMps?.takeIf{it.isFinite() && it in 0.0..MAX_SPEED_MPS &&
+        val measuredSpeed=fix.speedMps?.takeIf{it.isFinite() && it in 0.0..MAX_SPEED_MPS &&
                 (fix.speedAccuracyMps==null || (fix.speedAccuracyMps.isFinite() && fix.speedAccuracyMps in 0.0..3.0))}
+        // A plausible displacement over two accurate fixes can estimate average speed when
+        // the receiver doesn't supply usable instantaneous speed. Never infer zero from missing data.
         val displaced=continuous && displacement>uncertainty
-        if(displaced) distance=min(MAX_DISTANCE,distance+displacement)
-        // Do not infer a stopped truck solely from missing speed or poor fixes.
-        val reliablySlow=speed!=null && speed<=STILL_SPEED_MPS &&
+        val estimatedSpeed=if(measuredSpeed==null && displaced && dt in 5_000L..60_000L &&
+            prev!!.accuracy<=25.0 && fix.accuracy<=25.0)
+            (displacement/(dt/1000.0)).takeIf{it in MOVING_SPEED_MPS..MAX_SPEED_MPS} else null
+        val speed=measuredSpeed?:estimatedSpeed
+        val reliablySlow=measuredSpeed!=null && measuredSpeed<=STILL_SPEED_MPS &&
                 fix.accuracy<=50.0 && (fix.speedAccuracyMps==null || fix.speedAccuracyMps<=1.5)
+        // Keep a distance anchor through sub-accuracy steps so a slowly creeping truck is
+        // not permanently credited with zero distance. Reset it on a gap or confirmed stop.
+        if(!continuous)distanceAnchor=fix
+        val anchor=distanceAnchor?:fix
+        val anchorDt=fix.elapsedMillis-anchor.elapsedMillis
+        val anchorDistance=haversine(anchor.lat,anchor.lon,fix.lat,fix.lon)
+        val anchorUncertainty=max(5.0,hypot(anchor.accuracy,fix.accuracy))
+        val anchorMoved=anchorDt in 1..MAX_GAP_MS && anchorDistance>anchorUncertainty &&
+            anchorDistance<=MAX_SPEED_MPS*(anchorDt/1000.0)+2*anchorUncertainty
+        // A verified near-zero speed dominates marginal positional jitter.
+        val positionMovement=displaced && (!reliablySlow || displacement>2*uncertainty)
+        val cumulativeMovement=anchorMoved && !reliablySlow
         val motion=when {
-            displaced || (speed!=null && speed>=MOVING_SPEED_MPS) -> {stillCandidateAt=null; Motion.MOVING}
+            positionMovement || cumulativeMovement || (speed!=null && speed>=MOVING_SPEED_MPS) -> {stillCandidateElapsed=null; Motion.MOVING}
             reliablySlow && continuous -> {
-                if(stillCandidateAt==null) {
-                    stillCandidateAt=fix.measuredAtMillis
+                if(stillCandidateElapsed==null) {
+                    stillCandidateElapsed=fix.elapsedMillis
                     Motion.UNKNOWN
                 } else Motion.STILL
             }
             else -> {
-                stillCandidateAt=if(reliablySlow)fix.measuredAtMillis else null
+                stillCandidateElapsed=if(reliablySlow)fix.elapsedMillis else null
                 Motion.UNKNOWN
             }
         }
-        // If a discontinuity occurred, stationary time restarts; gaps are not silently counted.
-        if(!continuous && motion!=Motion.STILL) stillCandidateAt=if(reliablySlow)fix.measuredAtMillis else null
-        val stopped=if(motion==Motion.STILL)stillCandidateAt else null
+        if(!continuous)stillCandidateElapsed=if(reliablySlow)fix.elapsedMillis else null
+        if(continuous && anchorMoved && motion==Motion.MOVING) {
+            distance=min(MAX_DISTANCE,distance+anchorDistance)
+            distanceAnchor=fix
+        } else if(motion==Motion.STILL || anchorDt>MAX_GAP_MS || !continuous) distanceAnchor=fix
+        // Elapsed realtime avoids inflating stopped duration after a wall-clock correction.
+        val stopped=if(motion==Motion.STILL)stillCandidateElapsed?.let{
+            (fix.measuredAtMillis-(fix.elapsedMillis-it)).coerceAtLeast(0)
+        } else null
         val interval=if(motion==Motion.STILL)STILL_MS else MOVING_MS
         val due=lastEmissionElapsed==null || lastEmissionMotion!=motion ||
                 fix.elapsedMillis-(lastEmissionElapsed?:0)>=interval

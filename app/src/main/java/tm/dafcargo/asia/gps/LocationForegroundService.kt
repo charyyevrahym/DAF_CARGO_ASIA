@@ -45,6 +45,7 @@ class LocationForegroundService : Service(), LocationListener {
     private var terminated=false
     private var registered=false
     private var foreground=false
+    private var lastNotificationNotice:DriverNotice?=null
     private var watchdog:Job?=null
     private var consentElapsed=Long.MAX_VALUE
     override fun onBind(intent:Intent?):IBinder?=null
@@ -63,6 +64,7 @@ class LocationForegroundService : Service(), LocationListener {
                     ServiceCompat.startForeground(this,DriverTracker.NOTIF_ID,notification(DriverNotice.WAITING_FIX),
                         if(Build.VERSION.SDK_INT>=29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
                     foreground=true
+                    lastNotificationNotice=DriverNotice.WAITING_FIX
                 }catch(_:Exception){
                     DriverRuntime.request=null;DriverRuntime.serviceRunning=false;DriverRuntime.stopping=false
                     DriverRuntime.state.update{it.copy(sharing=false,starting=false,notice=DriverNotice.PERMISSION_REQUIRED)}
@@ -229,8 +231,9 @@ class LocationForegroundService : Service(), LocationListener {
         }
     }
     private fun refreshNotification(notice:DriverNotice){
-        if(!foreground || terminated)return
+        if(!foreground || terminated || lastNotificationNotice==notice)return
         runCatching{getSystemService(android.app.NotificationManager::class.java).notify(DriverTracker.NOTIF_ID,notification(notice))}
+            .onSuccess{lastNotificationNotice=notice}
     }
     private fun notification(notice:DriverNotice):Notification {
         val ru=DriverStore(this).russian()

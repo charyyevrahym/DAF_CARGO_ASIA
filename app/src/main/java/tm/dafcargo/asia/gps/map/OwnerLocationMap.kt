@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,7 +38,6 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
-import org.maplibre.android.maps.renderer.MapRenderer
 import org.maplibre.android.module.http.HttpRequestUtil
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.tile.TileOperation
@@ -164,6 +164,8 @@ private class OwnerMapController(context: Context, initial: RealPoint) {
     private var started = false
     private var resumed = false
     private var destroyed = false
+    private var fullyRenderedOnce = false
+    private val loadTimeout = Runnable { if (!destroyed && started && !fullyRenderedOnce) mapIssue = true }
     var mapIssue by mutableStateOf(false)
         private set
     var following by mutableStateOf(true)
@@ -189,11 +191,12 @@ private class OwnerMapController(context: Context, initial: RealPoint) {
             if (source == "osm" && operation == TileOperation.Error) indicateProblem()
         }
         view.addOnDidFinishRenderingMapListener { fullyRendered ->
-            if (fullyRendered) view.post { if (!destroyed && started) mapIssue = false }
+            if (fullyRendered) view.post { if (!destroyed && started) { fullyRenderedOnce = true; mapIssue = false; view.removeCallbacks(loadTimeout) } }
         }
         view.onCreate(null)
         view.setMaximumFps(30)
-        view.setRenderingRefreshMode(MapRenderer.RenderingRefreshMode.WHEN_DIRTY)
+        // TextureViewMapRenderer 13.8.1 throws on setRenderingRefreshMode.
+        // Its native render thread already requests frames on demand.
         view.getMapAsync { ready ->
             if (!destroyed) {
                 map = ready
@@ -260,6 +263,7 @@ private class OwnerMapController(context: Context, initial: RealPoint) {
                 OwnerTileNetwork.enter()
                 started = true
                 view.onStart()
+                if (!fullyRenderedOnce) view.postDelayed(loadTimeout, 25_000L)
                 loadStyleIfVisible()
                 applyPoint(recenter = true)
             }
@@ -283,6 +287,7 @@ private class OwnerMapController(context: Context, initial: RealPoint) {
         pause()
         if (started) {
             started = false
+            view.removeCallbacks(loadTimeout)
             try { view.onStop() } finally { OwnerTileNetwork.leave() }
         }
     }
@@ -290,6 +295,7 @@ private class OwnerMapController(context: Context, initial: RealPoint) {
     fun destroy() {
         if (destroyed) return
         destroyed = true
+        view.removeCallbacks(loadTimeout)
         // Guard optional native lifecycle teardown; always release the HTTP-visible count.
         try { safelyUpdate { pause() } } finally {
             if (started) {
@@ -332,8 +338,9 @@ fun OwnerLocationMap(
     val uriHandler = LocalUriHandler.current
     var controller by remember(context, owner) { mutableStateOf<OwnerMapController?>(null) }
     var creationFailed by remember(context, owner) { mutableStateOf(false) }
+    var retry by remember(context, owner) { mutableStateOf(0) }
 
-    DisposableEffect(context, owner) {
+    DisposableEffect(context, owner, retry) {
         val instance = try {
             OwnerMapController(context, location)
         } catch (_: Exception) {
@@ -360,10 +367,12 @@ fun OwnerLocationMap(
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val current = controller
         if (current != null) {
-            AndroidView(
-                factory = { current.view },
-                modifier = Modifier.fillMaxWidth().height(300.dp)
-            )
+            key(current) {
+                AndroidView(
+                    factory = { current.view },
+                    modifier = Modifier.fillMaxWidth().height(300.dp)
+                )
+            }
             if (current.mapIssue) {
                 Text(
                     if (russian) "Карта может загружаться не полностью. Это не ошибка GPS."
@@ -371,6 +380,7 @@ fun OwnerLocationMap(
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall
                 )
+                TextButton(onClick = { retry++ }) { Text(if (russian) "Повторить" else "Gaýtadan aç") }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = { runCatching { uriHandler.openUri(OSM_COPYRIGHT) } }) {
@@ -392,6 +402,7 @@ fun OwnerLocationMap(
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (creationFailed) TextButton(onClick = { retry++ }) { Text(if (russian) "Повторить" else "Gaýtadan aç") }
         }
     }
 }

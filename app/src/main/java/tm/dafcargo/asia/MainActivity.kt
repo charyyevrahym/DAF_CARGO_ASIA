@@ -8,6 +8,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -44,6 +45,7 @@ import tm.dafcargo.asia.gps.DriverTracker
 import tm.dafcargo.asia.cost.*
 import tm.dafcargo.asia.network.NetworkStrip
 import tm.dafcargo.asia.chat.ChatPanel
+import tm.dafcargo.asia.chat.ChatRuntime
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -63,15 +65,24 @@ private val Dark=darkColorScheme(primary=Mint,onPrimary=Color(0xFF10251F),second
 private class L(val ru:Boolean){fun t(tk:String,rus:String)=if(ru)rus else tk}
 private enum class Page{SEARCH,SOURCES,GPS,CHAT,FAVORITES,COST,SETTINGS}
 class MainActivity:ComponentActivity(){
+    private var chatRequest by mutableIntStateOf(0)
+    override fun onNewIntent(intent:Intent){
+        super.onNewIntent(intent);setIntent(intent)
+        if(intent.getBooleanExtra("open_chat",false))chatRequest++
+    }
+    override fun onStart(){
+        super.onStart();ChatRuntime.refreshOnForeground(this)
+    }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent { MaterialTheme(colorScheme=Dark) { CargoApp(intent?.getBooleanExtra("open_chat",false)==true) } }
+        enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle=SystemBarStyle.dark(android.graphics.Color.rgb(12,17,24)))
+        setContent { MaterialTheme(colorScheme=Dark) { CargoApp(intent?.getBooleanExtra("open_chat",false)==true,chatRequest) } }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun CargoApp(openChat:Boolean=false){
+@Composable private fun CargoApp(openChat:Boolean=false,chatRequest:Int=0){
     val context=LocalContext.current
     val store=remember{DriverStore(context)}
     val dao=remember{CargoDb.get(context).freight()}
@@ -80,6 +91,7 @@ class MainActivity:ComponentActivity(){
     var ru by rememberSaveable { mutableStateOf(store.russian()) }
     val l=L(ru)
     var page by rememberSaveable { mutableStateOf(if(openChat)Page.CHAT else Page.SEARCH) }
+    LaunchedEffect(chatRequest){if(chatRequest>0)page=Page.CHAT}
     var profile by remember { mutableStateOf(store.load()) }
     var filter by remember { mutableStateOf(SearchFilter()) }
     val all by dao.observe().collectAsStateWithLifecycle(initialValue=emptyList())
@@ -564,7 +576,7 @@ class MainActivity:ComponentActivity(){
         item{Section{
             Title("DAF CARGO ASIA")
             Text(l.t("Kompaniýanyň içerki programmasy. DAF ýa-da ýük biržalary bilen resmi hyzmatdaşlyk tassyklanmady.","Внутреннее приложение компании. Официальное партнёрство с DAF или грузовыми биржами не подтверждено."),color=Muted,style=MaterialTheme.typography.bodySmall)
-            Text("0.3.0-alpha",style=MaterialTheme.typography.labelSmall,color=Muted)
+            Text("0.4.0-alpha",style=MaterialTheme.typography.labelSmall,color=Muted)
         }}
     }
 }

@@ -80,11 +80,24 @@ object ChatRuntime {
         WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODIC,ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<ChatSyncWorker>(15,TimeUnit.MINUTES).setConstraints(net()).build())
     }
+    /** Opening the app gives pending chat a chance to sync without waiting for the periodic job. */
+    fun refreshOnForeground(context:Context){
+        val ctx=context.applicationContext
+        scope.launch{
+            startPeriodicIfPaired(ctx)
+            val gps=(ctx as CargoApplication).gpsCloud
+            if(gps.configured&&gps.currentUid!=null&&cachedLink(ctx)!=null)schedule(ctx)
+        }
+    }
     private fun net()=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-    fun onNetworkRestored(context:Context){scope.launch{val ctx=context.applicationContext;startPeriodicIfPaired(ctx);if((ctx as CargoApplication).gpsCloud.configured&&(ctx.gpsCloud.currentUid!=null))schedule(ctx)}}
+    fun onNetworkRestored(context:Context){scope.launch{val ctx=context.applicationContext;startPeriodicIfPaired(ctx);if((ctx as CargoApplication).gpsCloud.configured&&(ctx.gpsCloud.currentUid!=null)){
+            schedule(ctx)
+            // Escape the old network's WorkManager backoff; the same mutex and IDs serialize both workers.
+            WorkManager.getInstance(ctx).enqueueUniqueWork("cargo_chat_reconnect",ExistingWorkPolicy.KEEP,request())
+        }}}
+    private fun request()=OneTimeWorkRequestBuilder<ChatSyncWorker>().setConstraints(net()).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
     internal fun schedule(ctx:Context){
-        WorkManager.getInstance(ctx).enqueueUniqueWork(NOW,ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<ChatSyncWorker>().setConstraints(net()).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build())
+        WorkManager.getInstance(ctx).enqueueUniqueWork(NOW,ExistingWorkPolicy.KEEP,request())
     }
     fun revoke(context:Context,generation:String){
         val ctx=context.applicationContext
@@ -148,7 +161,7 @@ object ChatRuntime {
                 ChatResult.INVALID->Unit
             }
         }
-        if(store.pending(link.generation,uid).isNotEmpty()||store.readIntents(link.generation,uid).isNotEmpty()||!blocked)retry=true
+        if(store.hasPending(link.generation,uid)||store.readIntents(link.generation,uid).isNotEmpty()||!blocked)retry=true
         notifyIncoming(ctx,link,uid)
         bump()
         !retry
@@ -171,6 +184,7 @@ object ChatRuntime {
                 if(feed.fromCache||feed.error!=null)return@withLock
                 val store=ChatStore.get(ctx)
                 for(m in feed.messages)if(m.sentAtMillis!=null)store.merge(m.toLocal(link.generation,uid))
+                notifyIncoming(ctx,link,uid)
                 bump()
             }
             schedule(ctx)
@@ -190,7 +204,8 @@ object ChatRuntime {
         val chan=NotificationChannel(CHANNEL,if(ru)"Личные сообщения" else "Şahsy habarlar",NotificationManager.IMPORTANCE_LOW)
         chan.setSound(null,null);chan.enableVibration(false);chan.lockscreenVisibility=android.app.Notification.VISIBILITY_SECRET
         manager.createNotificationChannel(chan)
-        val intent=android.content.Intent(ctx,MainActivity::class.java).putExtra("open_chat",true)
+        if(manager.getNotificationChannel(CHANNEL)?.importance==NotificationManager.IMPORTANCE_NONE)return
+        val intent=android.content.Intent(ctx,MainActivity::class.java).putExtra("open_chat",true).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pending=android.app.PendingIntent.getActivity(ctx,NOTIFY_ID,intent,android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
         val notification=NotificationCompat.Builder(ctx,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_email)
             .setContentTitle(if(ru)"Личные сообщения" else "Şahsy habarlar")

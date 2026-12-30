@@ -22,11 +22,18 @@ class ChatLocalTest {
         val local=remote.toLocal(g,"owner");assertEquals(Receipt.READ,local.receipt);assertTrue(local.deliveredAck);assertTrue(local.readAck);assertEquals(m.text,local.text)}
     @Test fun localIncomingNoFabricatedAck(){val m=text("Hi").cloudMessage(ChatLink("owner","driver",g)).copy(sentAtMillis=1)
         val local=m.toLocal(g,"owner");assertEquals(Receipt.SENT,local.receipt);assertFalse(local.deliveredAck);assertFalse(local.readAck)}
-    @Test fun movingLocked(){assertFalse(stationaryForChat(true,false,false,70.0,null,1_000,1_100))}
-    @Test fun unknownLocked(){assertFalse(stationaryForChat(true,false,false,null,null,null,1_100));assertFalse(stationaryForChat(true,false,false,0.0,null,1_000,1_100))}
-    @Test fun parkedVerified(){assertTrue(stationaryForChat(true,false,false,0.0,900,1_000,1_100))}
-    @Test fun pausedOrStartLocked(){assertFalse(stationaryForChat(false,true,false,0.0,900,1_000,1_100));assertFalse(stationaryForChat(false,false,true,0.0,900,1_000,1_100))}
-    @Test fun lostFixLocksEvenStationary(){assertFalse(stationaryForChat(true,false,false,0.0,900,1_000,1_100,false))}
-    @Test fun staleFixLocked(){assertFalse(stationaryForChat(true,false,false,0.0,900,1_000,500_000))}
-    @Test fun inactiveRequiresSeparateUiConfirmation(){assertTrue(stationaryForChat(false,false,false,null,null,null,1_100))}
+    @Test fun driverChatIndependentOfGps(){assertTrue(chatAvailable(true,"driver",ChatLink("owner","driver",g)))}
+    @Test fun ownerChatAvailable(){assertTrue(chatAvailable(true,"owner",ChatLink("owner","driver",g)))}
+    @Test fun backgroundCannotReadOrRecord(){assertFalse(chatAvailable(false,"driver",ChatLink("owner","driver",g)))}
+    @Test fun noPairDenied(){assertFalse(chatAvailable(true,"driver",null))}
+    @Test fun wrongUserDenied(){assertFalse(chatAvailable(true,"other",ChatLink("owner","driver",g)))}
+    @Test fun malformedPairDenied(){assertFalse(chatAvailable(true,"driver",ChatLink("owner","driver","bad")))}
+    @Test fun noUidDenied(){assertFalse(chatAvailable(true,null,ChatLink("owner","driver",g)))}
+    @Test fun supportedMediaHeaders(){
+        assertTrue(ChatLimits.validMedia("image/jpeg",byteArrayOf(-1,-40,-1,0)))
+        assertTrue(ChatLimits.validMedia("image/png",byteArrayOf(-119,80,78,71,13,10,26,10)))
+        assertTrue(ChatLimits.validMedia("application/pdf","%PDF-1.7".toByteArray()))
+        assertTrue(ChatLimits.validMedia("audio/mp4",byteArrayOf(0,0,0,24,102,116,121,112,0,0,0,0,0)))
+        assertFalse(ChatLimits.validMedia("audio/mp4",ByteArray(20)))
+    }
 }

@@ -75,13 +75,9 @@ internal object ChatLimits {
         return if(next.ordinal>old.ordinal)next else old
     }
 }
-internal fun stationaryForChat(sharing:Boolean,starting:Boolean,paused:Boolean,speedKmh:Double?,stoppedSince:Long?,sampleAt:Long?,now:Long,gpsReliable:Boolean=true):Boolean{
-    if(starting||paused)return false
-    if(!sharing)return true
-    if(!gpsReliable)return false
-    return speedKmh!=null&&speedKmh.isFinite()&&speedKmh<=2.0&&speedKmh>=0&&stoppedSince!=null&&sampleAt!=null&&
-        now-sampleAt in 0..330_000&&stoppedSince<=sampleAt
-}
+/** Chat is independent of trip/GPS state. Exact paired identity and visible UI still required. */
+internal fun chatAvailable(resumed:Boolean,uid:String?,link:ChatLink?):Boolean =
+    resumed && !uid.isNullOrBlank() && link?.valid()==true && link.peer(uid)!=null
 
 internal fun LocalMessage.cloudMessage(link:ChatLink):ChatMessage = ChatMessage(
     id,senderUid,checkNotNull(link.peer(senderUid)),ChatPayload(
@@ -101,7 +97,7 @@ internal fun ChatMessage.toLocal(generation:String,ownUid:String):LocalMessage {
         }
     }
     return LocalMessage(id,generation,senderUid,kind,p.text.orEmpty(),p.mime,p.filename,p.bytes,p.lat,p.lon,
-        if(kind==MessageKind.VOICE)1L else null,clientCreatedAtMillis,sentAtMillis,
+        null,clientCreatedAtMillis,sentAtMillis,
         when {readAtMillis!=null->Receipt.READ;deliveredAtMillis!=null->Receipt.DELIVERED;sentAtMillis!=null->Receipt.SENT;else->Receipt.QUEUED},
         deliveredAck=senderUid==ownUid||deliveredAtMillis!=null,readAck=senderUid==ownUid||readAtMillis!=null)
 }

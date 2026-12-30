@@ -91,6 +91,29 @@ class GpsModelTest {
         val a=g.feed(fix(180_000,speed=0.0))
         assertNull(a.stoppedSinceMillis);assertEquals(Motion.UNKNOWN,a.motion)
     }
+    @Test fun slowStepsAccumulateWithoutDoubleCount(){
+        val g=GpsAccumulator();g.feed(fix(0,speed=1.6,accuracy=10.0))
+        assertEquals(0.0,g.feed(fix(10_000,latitude=37.95007,speed=1.6,accuracy=10.0)).distanceMeters,0.0)
+        val a=g.feed(fix(20_000,latitude=37.95014,speed=1.6,accuracy=10.0))
+        assertTrue(a.distanceMeters in 15.0..16.0)
+        assertEquals(a.distanceMeters,g.feed(fix(30_000,latitude=37.95015,speed=1.6,accuracy=10.0)).distanceMeters,0.0)
+    }
+    @Test fun verifiedSlowSpeedRejectsModerateJitter(){
+        val g=GpsAccumulator();g.feed(fix(0,speed=0.0,accuracy=10.0))
+        val a=g.feed(fix(30_000,latitude=37.95016,speed=0.0,accuracy=10.0))
+        assertEquals(Motion.STILL,a.motion);assertEquals(0.0,a.distanceMeters,0.0)
+    }
+    @Test fun speedEstimateUsesRealAccurateDisplacement(){
+        val g=GpsAccumulator();g.feed(fix(0,speed=null))
+        val a=g.feed(fix(30_000,latitude=37.951,speed=null))
+        assertTrue(a.speedKmh!! in 13.0..14.0);assertNull(a.stoppedSinceMillis)
+    }
+    @Test fun stoppedDurationUsesMonotonicTime(){
+        val g=GpsAccumulator();g.feed(fix(0,speed=0.0))
+        val f=fix(30_000,speed=0.0).copy(measuredAtMillis=wall+60_000)
+        val a=g.feed(f)
+        assertEquals(30_000L,a.fix.measuredAtMillis-a.stoppedSinceMillis!!)
+    }
     @Test fun gatewayDefaultFailsClosed(){
         GpsGateway.install(null)
         assertFalse(GpsGateway.canTrack("owner","generation"))

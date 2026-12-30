@@ -1,4 +1,4 @@
-# Internet dikeldişi we çykdajy sinhronlaşmagy — Code 2
+# Internet dikeldişi we çykdajy sinhronlaşmagy — Code 2–4
 
 - Android `ConnectivityManager.registerDefaultNetworkCallback`: real system default path, Wi-Fi / cellular (3G/4G/5G) / VPN / other. Network handle, transport type, INTERNET/VALIDATED capability we VPN state üýtgemelerini 750 ms debounce. Bandwidth estimate üýtgemesi gereksiz reconnect döredmeýär.
 - Ulgam VPN-i açmaýar, proxy/DNS/socket binding, TLS bypass, certificate disable ýok. Useriň öz operating-system network routing-i ulanylýar. Tor tassyklanan bolsa-da Firebase ýa-da karta hökmany elýeterli diýmek däl; olaryň aýratyn error/last-confirmed time görkezilýär.
@@ -9,3 +9,5 @@
 - Firestore writes network-only transactions (no hidden SDK durable write queue); explicit driver consent and owner/driver pairing guard, permission denial not silently treated as success. In-flight RPC may complete before remote revocation ack; past already shared data can't be recalled instantaneously. New location collection stops locally immediately, unsent GPS on revoke dropped, server rules deny revoked generation after server commit.
 - Device battery and CPU benchmark not yet measured. No ongoing internet polling by NetworkMonitor, no extra web searches without authorization. Weak bandwidth indicator is Android link estimate, not measured provider availability.
 - Synthetic unit tests connection reducer: offline, reconnect, Wi-Fi↔cellular, VPN on/off, duplicate callback, weak estimated bandwidth, validated transitions; physical VPN/network handoff or regional SIM test not run. Firebase emulator rules tests cover exact pairing/GPS/cost semantics; no real cloud account. Android instrumentation tests written for local SQLite/Room; device run status separate.
+
+Code4: chat listener default-network revision bilen täzeden birikýär; aýratyn reconnect job köne backoff-dan çykýar, şol bir mutex we immutable ID saklanýar. Ekran fonda owner panel listener/timer togtadylýar. GPS status bildirişi diňe ýagdaý üýtgände täzelenýär. Çat bildirişine basmak açyk Activity-de hem çaty açýar. Closed-app WorkManager gijikmesi galýar.
