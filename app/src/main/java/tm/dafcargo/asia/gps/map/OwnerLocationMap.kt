@@ -1,6 +1,23 @@
 package tm.dafcargo.asia.gps.map
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.core.content.ContextCompat
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import tm.dafcargo.asia.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +66,7 @@ import java.util.concurrent.atomic.AtomicInteger
 private const val OSM_TILE_HOST = "tile.openstreetmap.org"
 private const val OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright"
 private const val GPS_SOURCE = "driver-position"
+private const val ROUTE_SOURCE = "observed-route"
 
 // HTTPS OSM standard raster tiles, requested only for the visible viewport.
 // The driver's point is injected into the local GeoJSON source, never sent to any map API.
@@ -65,6 +83,7 @@ private val MAP_STYLE = """
       "maxzoom": 19,
       "attribution": "<a href='https://www.openstreetmap.org/copyright'>© OpenStreetMap contributors</a>"
     },
+    "$ROUTE_SOURCE": {"type":"geojson","data":{"type":"FeatureCollection","features":[]}},
     "$GPS_SOURCE": {
       "type": "geojson",
       "data": {"type": "FeatureCollection", "features": []}
@@ -73,9 +92,12 @@ private val MAP_STYLE = """
   "layers": [
     {"id": "background", "type": "background", "paint": {"background-color": "#E7E7E7"}},
     {"id": "osm", "type": "raster", "source": "osm"},
+    {"id":"route-outline","type":"line","source":"$ROUTE_SOURCE","paint":{"line-color":"#FFFFFF","line-width":6}},
+    {"id":"route-trail","type":"line","source":"$ROUTE_SOURCE","paint":{"line-color":"#218E6B","line-width":4}},
     {"id": "driver-point", "type": "circle", "source": "$GPS_SOURCE",
-      "paint": {"circle-radius": 9, "circle-color": "#17685F",
-                "circle-stroke-width": 3, "circle-stroke-color": "#FFFFFF"}}
+      "paint": {"circle-radius": 12, "circle-color": "#17685F",
+                "circle-stroke-width": 3, "circle-stroke-color": "#FFFFFF"}},
+    {"id":"vehicle-symbol","type":"symbol","source":"$GPS_SOURCE","layout":{"icon-image":"daf-vehicle","icon-size":0.58,"icon-allow-overlap":true,"icon-ignore-placement":true}}
   ]
 }
 """.trimIndent()
@@ -156,11 +178,14 @@ private object OwnerTileNetwork {
  * removal from Compose; pause/stop when the host activity does. No GPS permission or
  * location component is needed on the owner's phone.
  */
-private class OwnerMapController(context: Context, initial: RealPoint) {
+private class OwnerMapController(private val context: Context, initial: RealPoint) {
     private var point = initial
+    private var route = """{"type":"FeatureCollection","features":[]}"""
+    private var night = false
     private var map: MapLibreMap? = null
     private var styleReady: Style? = null
     private var styleRequested = false
+    private var styleRevision = 0
     private var started = false
     private var resumed = false
     private var destroyed = false
@@ -219,10 +244,19 @@ private class OwnerMapController(context: Context, initial: RealPoint) {
         val current = map ?: return
         if (!started || destroyed || styleRequested) return
         styleRequested = true
-        current.setStyle(Style.Builder().fromJson(MAP_STYLE)) { loaded ->
-            if (!destroyed) {
+        val revision=++styleRevision
+        val styleJson=if(night)MAP_STYLE.replace("""{"id": "osm", "type": "raster", "source": "osm"}""","""{"id":"osm","type":"raster","source":"osm","paint":{"raster-brightness-max":0.65,"raster-brightness-min":0.12,"raster-saturation":-0.65}}""") else MAP_STYLE
+        current.setStyle(Style.Builder().fromJson(styleJson)) { loaded ->
+            if (!destroyed && revision==styleRevision) {
                 styleReady = loaded
-                safelyUpdate { applyPoint(recenter = true) }
+                safelyUpdate {
+                    ContextCompat.getDrawable(context,R.drawable.ic_truck)?.mutate()?.let{drawable->
+                        val bitmap=Bitmap.createBitmap(34,34,Bitmap.Config.ARGB_8888)
+                        drawable.setTint(android.graphics.Color.WHITE);drawable.setBounds(1,1,33,33)
+                        drawable.draw(Canvas(bitmap));loaded.addImage("daf-vehicle",bitmap)
+                    }
+                    applyPoint(recenter = true)
+                }
             }
         }
     }
@@ -230,7 +264,8 @@ private class OwnerMapController(context: Context, initial: RealPoint) {
     private fun applyPoint(recenter: Boolean) {
         if (destroyed || !started) return
         styleReady?.getSourceAs<GeoJsonSource>(GPS_SOURCE)?.setGeoJson(point.geoJson())
-        if (recenter && following) map?.moveCamera(CameraUpdateFactory.newLatLng(point.latLng()))
+        styleReady?.getSourceAs<GeoJsonSource>(ROUTE_SOURCE)?.setGeoJson(route)
+        if (recenter && following) map?.animateCamera(CameraUpdateFactory.newLatLng(point.latLng()), 450)
     }
 
     fun update(next: RealPoint) {
@@ -239,6 +274,13 @@ private class OwnerMapController(context: Context, initial: RealPoint) {
         safelyUpdate { applyPoint(recenter = true) }
     }
 
+    fun setRoute(value:String){if(route==value)return;route=value;safelyUpdate{styleReady?.getSourceAs<GeoJsonSource>(ROUTE_SOURCE)?.setGeoJson(value)}}
+    fun setNight(value:Boolean){
+        if(night==value)return
+        night=value;styleRequested=false;styleReady=null;fullyRenderedOnce=false
+        safelyUpdate{loadStyleIfVisible()}
+    }
+    fun zoom(delta:Double){if(started&&!destroyed)safelyUpdate{map?.animateCamera(CameraUpdateFactory.zoomBy(delta),300)}}
     fun recenter() {
         if (!destroyed && started) {
             following = true
@@ -320,7 +362,10 @@ fun OwnerLocationMap(
     lat: Double,
     lon: Double,
     modifier: Modifier = Modifier,
-    russian: Boolean = false
+    russian: Boolean = false,
+    routeJson:String="""{"type":"FeatureCollection","features":[]}""",
+    large:Boolean=false,
+    onExpand:(()->Unit)?=null
 ) {
     val location = RealPoint(lat, lon)
     if (!location.validForMap) {
@@ -339,6 +384,7 @@ fun OwnerLocationMap(
     var controller by remember(context, owner) { mutableStateOf<OwnerMapController?>(null) }
     var creationFailed by remember(context, owner) { mutableStateOf(false) }
     var retry by remember(context, owner) { mutableStateOf(0) }
+    var night by remember{mutableStateOf(context.getSharedPreferences("private_map",Context.MODE_PRIVATE).getBoolean("night",false))}
 
     DisposableEffect(context, owner, retry) {
         val instance = try {
@@ -363,46 +409,37 @@ fun OwnerLocationMap(
     }
 
     LaunchedEffect(controller, location) { controller?.update(location) }
+    LaunchedEffect(controller, routeJson){controller?.setRoute(routeJson)}
+    LaunchedEffect(controller,night){controller?.setNight(night)}
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val current = controller
-        if (current != null) {
-            key(current) {
-                AndroidView(
-                    factory = { current.view },
-                    modifier = Modifier.fillMaxWidth().height(260.dp)
-                )
-            }
-            if (current.mapIssue) {
-                Text(
-                    if (russian) "Карта может загружаться не полностью. Это не ошибка GPS."
-                    else "Karta doly ýüklenmän biler. Bu GPS ýalňyşlygy däl.",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                TextButton(onClick = { retry++ }) { Text(if (russian) "Повторить" else "Gaýtadan aç") }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = { runCatching { uriHandler.openUri(OSM_COPYRIGHT) } }) {
-                    Text("© OpenStreetMap contributors", style = MaterialTheme.typography.labelSmall)
+    Column(modifier=modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(2.dp)){
+        val current=controller
+        if(current!=null){
+            Box(if(large)Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(350.dp)){
+                key(current){AndroidView(factory={current.view},modifier=Modifier.fillMaxSize())}
+                Row(Modifier.align(Alignment.TopStart).padding(10.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                    FilledTonalButton(onClick={night=false;context.getSharedPreferences("private_map",Context.MODE_PRIVATE).edit().putBoolean("night",false).apply()},contentPadding=PaddingValues(horizontal=10.dp)){Text(if(russian)"День" else "Gündiz")}
+                    FilledTonalButton(onClick={night=true;context.getSharedPreferences("private_map",Context.MODE_PRIVATE).edit().putBoolean("night",true).apply()},contentPadding=PaddingValues(horizontal=10.dp)){Text(if(russian)"Ночь" else "Gije")}
+                    FilledTonalButton(onClick={},enabled=false,contentPadding=PaddingValues(horizontal=7.dp)){Text(if(russian)"Спутник" else "Sputnik",style=MaterialTheme.typography.labelSmall)}
                 }
-                if (!current.following) {
-                    TextButton(onClick = current::recenter) {
-                        Text(if (russian) "К машине" else "Ulaga dolan")
-                    }
+                Column(Modifier.align(Alignment.CenterEnd).padding(end=12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    if(onExpand!=null)FilledTonalButton(onClick=onExpand,contentPadding=PaddingValues(8.dp)){Text(if(large)"×" else "⛶")}
+                    FilledTonalIconButton(onClick={current.zoom(1.0)}){Icon(Icons.Filled.Add,if(russian)"Приблизить" else "Ulalt")}
+                    FilledTonalIconButton(onClick={current.zoom(-1.0)}){Text("−",style=MaterialTheme.typography.titleLarge)}
+                    FilledTonalIconButton(onClick=current::recenter){Icon(ImageVector.vectorResource(R.drawable.ic_gps),if(russian)"К машине" else "Ulaga dolan")}
+                }
+                Box(Modifier.align(Alignment.BottomStart).background(Color(0xD91B2B31),RoundedCornerShape(topEnd=8.dp))){
+                    TextButton(onClick={runCatching{uriHandler.openUri(OSM_COPYRIGHT)}},contentPadding=PaddingValues(horizontal=8.dp)){Text("© OpenStreetMap contributors",style=MaterialTheme.typography.labelSmall)}
+                }
+                if(current.mapIssue)Box(Modifier.align(Alignment.BottomEnd).padding(bottom=44.dp,end=8.dp)){
+                    FilledTonalButton(onClick={retry++}){Text(if(russian)"Повторить" else "Karta gaýtala")}
                 }
             }
-        } else {
-            Text(
-                if (creationFailed) {
-                    if (russian) "Не удалось открыть карту. GPS-данные отображаются отдельно."
-                    else "Kartany açmak başartmady. GPS maglumatlary aýratyn görkezilýär."
-                } else {
-                    if (russian) "Открываем карту…" else "Karta açylýar…"
-                },
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (creationFailed) TextButton(onClick = { retry++ }) { Text(if (russian) "Повторить" else "Gaýtadan aç") }
+        }else{
+            Box(Modifier.fillMaxWidth().height(180.dp).background(Color(0xFF203035)),contentAlignment=Alignment.Center){
+                Column(horizontalAlignment=Alignment.CenterHorizontally){Text(if(creationFailed){if(russian)"Не удалось открыть карту" else "Karta açylmady"}else{if(russian)"Открываем карту…" else "Karta açylýar…"})
+                    if(creationFailed)TextButton(onClick={retry++}){Text(if(russian)"Повторить" else "Gaýtadan aç")}}
+            }
         }
     }
 }

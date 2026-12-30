@@ -10,6 +10,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,9 +40,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import tm.dafcargo.asia.CargoDb
-import tm.dafcargo.asia.FreightRecord
-import tm.dafcargo.asia.today
 import tm.dafcargo.asia.gps.DriverTracker
 import tm.dafcargo.asia.gps.ui.CargoApplication
 import tm.dafcargo.asia.chat.cloud.*
@@ -59,7 +61,7 @@ private fun timeReceipt(r:Receipt,ru:Boolean)=when(r){
 }
 
 @Composable
-fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,onShareHandled:()->Unit={}){
+fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,onBack:()->Unit={},onSettings:()->Unit={}){
     val ctx=LocalContext.current
     val app=ctx.applicationContext as CargoApplication
     val cloud=remember{ChatCloud(ctx)}
@@ -80,10 +82,13 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,
     val safe=chatAvailable(resumed,uid,link)
     val safeNow by rememberUpdatedState(safe)
     var text by remember(link?.generation){mutableStateOf("")}
+    var reply by remember(link?.generation){mutableStateOf<String?>(null)}
+    var search by remember(link?.generation){mutableStateOf(false)}
+    var query by remember(link?.generation){mutableStateOf("")}
+    var menu by remember{mutableStateOf(false)}
     var media by remember(link?.generation){mutableStateOf<MediaDraft?>(null)}
     var showAttach by remember{mutableStateOf(false)}
     var showLocation by remember{mutableStateOf(false)}
-    var showFreight by remember{mutableStateOf(false)}
     var showClear by remember{mutableStateOf(false)}
     var chosenFile by remember{mutableStateOf<LocalMessage?>(null)}
     var image by remember{mutableStateOf<ImageBitmap?>(null)}
@@ -98,7 +103,7 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,
     var openedGeneration by remember{mutableStateOf<String?>(null)}
     LaunchedEffect(link?.generation,safe,messages.size){
         val g=link?.generation
-        if(safe&&g!=null&&messages.isNotEmpty()){
+        if(safe&&g!=null&&messages.isNotEmpty()&&query.isBlank()){
             val lastVisible=listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
             if(openedGeneration!=g||lastVisible>=messages.lastIndex-3){
                 openedGeneration=g
@@ -115,7 +120,7 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,
             filename=draft?.filename,bytes=draft?.bytes,lat=lat,lon=lon,durationMs=draft?.durationMs)
         scope.launch{
             val ok=withContext(Dispatchers.IO){store.enqueue(m)}
-            if(ok){text="";media=null;error=null;ChatRuntime.bump();ChatRuntime.schedule(ctx)}
+            if(ok){text="";reply=null;media=null;error=null;ChatRuntime.bump();ChatRuntime.schedule(ctx)}
             else notifyError(tr(ru,"Habar saklanmady: çäk ýa-da ygtyýar.","Не сохранено: лимит или нет разрешения."))
         }
     }
@@ -129,9 +134,9 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,
         lifecycle.addObserver(listener)
         onDispose{lifecycle.removeObserver(listener);voice.cancel();playback.stop();ChatRuntime.visibleGeneration=null}
     }
-    LaunchedEffect(resumed,showLocation){
-        if(!resumed||!showLocation)return@LaunchedEffect
-        while(true){now=System.currentTimeMillis();delay(15_000)}
+    LaunchedEffect(resumed){
+        if(!resumed)return@LaunchedEffect
+        while(true){now=System.currentTimeMillis();delay(30_000)}
     }
     LaunchedEffect(resumed,rev){
         if(!resumed)return@LaunchedEffect
@@ -173,7 +178,7 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,
         ChatRuntime.visibleGeneration=if(safe)link?.generation else null
         if(!safe){
             voice.cancel();recording=false;playback.stop();playing=false;image=null
-            showAttach=false;showLocation=false;showFreight=false
+            showAttach=false;showLocation=false;reply=null;query="";search=false
         }
     }
     // Only items actually rendered while this foreground conversation is safe are eligible for read.
@@ -240,25 +245,35 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,
             }
         }
     }
-    Column(modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-            Box(Modifier.size(42.dp).background(Color(0xFF143329),RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){
-                Text(if(driverMode)tr(ru,"E","В")else tr(ru,"S","В"),color=mint,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)
+    Column(modifier.fillMaxSize().background(Color(0xFF142430)),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        Row(Modifier.fillMaxWidth().background(Color(0xFF22323C)).padding(horizontal=6.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+            IconButton(onClick=onBack){Icon(Icons.Filled.ArrowBack,tr(ru,"Karta dolan","Назад к карте"))}
+            Box(Modifier.size(44.dp).background(Color(0xFF3D7465),RoundedCornerShape(50)),contentAlignment=Alignment.Center){
+                Text(if(driverMode)tr(ru,"E","В")else tr(ru,"S","В"),color=Color.White,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleLarge)
             }
-            Column(Modifier.weight(1f).padding(start=10.dp)){
-                Text(if(driverMode)tr(ru,"Ulag eýesi","Владелец")else tr(ru,"Sürüji","Водитель"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                Text(if(feedOnline)tr(ru,"Baglanyşdy","Связь установлена")else tr(ru,"Offline / garaşylýar","Офлайн / ожидание"),color=if(feedOnline)mint else gold,style=MaterialTheme.typography.labelSmall)
-                presence?.takeIf{!it.fromCache&&it.error==null}?.lastSeenAtMillis?.let{seen->
-                    Text(tr(ru,"Soňky işjeňlik: ","Был(а) активен: ")+stamp(seen),style=MaterialTheme.typography.labelSmall,color=muted)
+            Column(Modifier.weight(1f).padding(start=9.dp)){
+                Text(if(driverMode)tr(ru,"Ulag eýesi","Владелец")else tr(ru,"Sürüji","Водитель"),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                val seen=presence?.takeIf{!it.fromCache&&it.error==null}?.lastSeenAtMillis
+                val online=feedOnline&&seen!=null&&now-seen in 0..180_000
+                Text(if(online)tr(ru,"Ulgamda","В сети")else if(seen!=null)tr(ru,"Soňky işjeňlik: ","Был(а): ")+stamp(seen)else tr(ru,"Ýagdaý tassyklanmady","Статус неизвестен"),color=if(online)mint else muted,style=MaterialTheme.typography.labelSmall)
+            }
+            IconButton(onClick={search=!search;if(search)limit=ChatLimits.MAX_HISTORY else query=""},enabled=safe){Icon(Icons.Filled.Search,tr(ru,"Habar gözlegi","Поиск"))}
+            Box{
+                IconButton(onClick={menu=true}){Icon(Icons.Filled.MoreVert,tr(ru,"Çat menýusy","Меню"))}
+                DropdownMenu(menu,{menu=false}){
+                    DropdownMenuItem(text={Text(tr(ru,"Sazlamalar","Настройки"))},onClick={menu=false;onSettings()})
+                    DropdownMenuItem(text={Text(tr(ru,"Täzele","Обновить"))},onClick={menu=false;scope.launch{
+                        try{link=ChatRuntime.verify(ctx);ChatRuntime.schedule(ctx);error=null}catch(_:Exception){notifyError(tr(ru,"Internet ýok.","Нет связи."))}
+                    }})
+                    DropdownMenuItem(text={Text(tr(ru,"Öňki habarlar","Старые сообщения"))},enabled=safe,onClick={menu=false;limit=(limit+80).coerceAtMost(ChatLimits.MAX_HISTORY)})
+                    DropdownMenuItem(text={Text(tr(ru,"Ýerli taryhy arassala","Очистить локальную историю"))},enabled=safe,onClick={menu=false;showClear=true})
+                    if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(ctx,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                        DropdownMenuItem(text={Text(tr(ru,"Bildiriş rugsady","Разрешить уведомления"))},onClick={menu=false;notifications.launch(Manifest.permission.POST_NOTIFICATIONS)})
                 }
             }
-            TextButton(onClick={scope.launch{
-                try{link=ChatRuntime.verify(ctx);ChatRuntime.schedule(ctx);error=null}
-                catch(_:Exception){notifyError(tr(ru,"Internet ýok.","Нет связи."))}
-            }}){Text(tr(ru,"Täzele","Обновить"))}
         }
         if(!cloud.configured||uid==null||link==null){
-            Text(tr(ru,"Çat üçin GPS bölüminde eýe bilen sürüjini birleşdiriň. Firebase sazlamasy bolmasa elýeterli däl.",
+            Text(tr(ru,"Çat üçin Karta bölüminde eýe bilen sürüjini birleşdiriň. Firebase sazlamasy bolmasa elýeterli däl.",
                 "Сначала подключите водителя и владельца в GPS. Без настроенного Firebase чат недоступен."),color=gold)
             error?.let{Text(it,color=gold)}
             return@Column
@@ -266,20 +281,12 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,
         if(driverMode) Text(tr(ru,"Ulag sürýän wagty telefony ulanmaň.","Не пользуйтесь телефоном за рулём."),
             color=gold,style=MaterialTheme.typography.labelSmall)
         if(!safe) return@Column
-        var menu by remember{mutableStateOf(false)}
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-            Text(tr(ru,"Şahsy çat","Личный чат"),color=muted,style=MaterialTheme.typography.labelMedium)
-            Box{
-                TextButton(onClick={menu=true}){Text("⋮",style=MaterialTheme.typography.titleLarge)}
-                DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
-                    DropdownMenuItem(text={Text(tr(ru,"Öňki habarlar","Старые сообщения"))},onClick={menu=false;limit=(limit+80).coerceAtMost(ChatLimits.MAX_HISTORY)})
-                    DropdownMenuItem(text={Text(tr(ru,"Ýerli taryhy arassala","Очистить локальную историю"))},onClick={menu=false;showClear=true})
-                    if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(ctx,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
-                        DropdownMenuItem(text={Text(tr(ru,"Bildiriş rugsady","Разрешить уведомления"))},onClick={menu=false;notifications.launch(Manifest.permission.POST_NOTIFICATIONS)})
-                }
-            }
+        if(search)OutlinedTextField(query,{query=it.take(100)},modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp),singleLine=true,
+            placeholder={Text(tr(ru,"Habarlarda gözle…","Поиск сообщений…"))})
+        val visible=remember(messages,query){if(query.isBlank())messages else messages.filter{it.text.contains(query,true)||it.filename?.contains(query,true)==true}}
+        lazyMessageList(visible,uid,listState,ru,Modifier.weight(1f),::open){m->
+            reply=(m.text.ifBlank{m.filename?:tr(ru,"Goşundy","Вложение")}).take(180)
         }
-        lazyMessageList(messages,uid,listState,ru,Modifier.weight(1f),::open)
         if(playing)OutlinedButton(onClick={playback.stop();playing=false}){Text(tr(ru,"Sesi duruz","Остановить звук"))}
         media?.let{draft->
             Row(Modifier.fillMaxWidth().background(panel,RoundedCornerShape(12.dp)).padding(8.dp),
@@ -289,13 +296,18 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,
                 Button(onClick={enqueue(draft.kind,draft=draft)}){Text(tr(ru,"Ugrat","Отправить"))}
             }
         }
-        error?.let{Text(it,color=gold,style=MaterialTheme.typography.bodySmall)}
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+        error?.let{Text(it,color=gold,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(horizontal=10.dp))}
+        reply?.let{quoted->Row(Modifier.fillMaxWidth().background(Color(0xFF254F42)).padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+            Text(tr(ru,"Jogap: ","Ответ: ")+quoted,Modifier.weight(1f),maxLines=2,style=MaterialTheme.typography.bodySmall)
+            TextButton(onClick={reply=null}){Text("×")}
+        }}
+        val body=if(reply==null)text.trim() else "↪ "+reply+"\n"+text.trim()
+        Row(Modifier.fillMaxWidth().background(Color(0xFF20313B)).padding(horizontal=6.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
             FilledTonalIconButton(onClick={showAttach=true},modifier=Modifier.size(48.dp)){
                 Icon(ImageVector.vectorResource(R.drawable.ic_attach),tr(ru,"Paýlaş","Вложение"))
             }
             OutlinedTextField(text,{text=it.take(ChatLimits.MAX_TEXT)},modifier=Modifier.weight(1f),maxLines=3,
-                placeholder={Text(tr(ru,"Habar","Сообщение"),maxLines=1)},shape=RoundedCornerShape(14.dp))
+                placeholder={Text(tr(ru,"Habar ýaz…","Сообщение"),maxLines=1)},shape=RoundedCornerShape(28.dp))
             FilledTonalIconButton(onClick={
                 if(recording){media=voice.finish();recording=false}
                 else if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)mic.launch(Manifest.permission.RECORD_AUDIO)
@@ -304,19 +316,18 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,
             },modifier=Modifier.size(48.dp)){
                 Icon(ImageVector.vectorResource(if(recording)R.drawable.ic_stop_recording else R.drawable.ic_voice),if(recording)tr(ru,"Sesi duruz","Остановить запись")else tr(ru,"Ses ýaz","Записать голос"),tint=if(recording)gold else mint)
             }
-            FilledIconButton(onClick={if(ChatLimits.validText(text))enqueue(MessageKind.TEXT,text.trim())},
-                enabled=ChatLimits.validText(text),modifier=Modifier.size(48.dp)){
+            FilledIconButton(onClick={if(text.isNotBlank()&&ChatLimits.validText(body))enqueue(MessageKind.TEXT,body)},
+                enabled=text.isNotBlank()&&ChatLimits.validText(body),modifier=Modifier.size(48.dp)){
                 Icon(ImageVector.vectorResource(R.drawable.ic_send),tr(ru,"Habar ugrat","Отправить сообщение"))
             }
         }
-        Text(tr(ru,"Faýl ≤256 KB · Fon bildirişleri gijigip biler.","Файл ≤256 КБ · фоновые уведомления могут задерживаться."),
-            style=MaterialTheme.typography.labelSmall,color=muted)
+        Text(tr(ru,"Faýl ≤256 KB · Fon bildirişleri gijigip biler.","Файл ≤256 КБ · фоновые уведомления могут задерживаться."),modifier=Modifier.padding(horizontal=8.dp),style=MaterialTheme.typography.labelSmall,color=muted)
     }
     if(showAttach&&safe)AlertDialog(onDismissRequest={showAttach=false},title={Text(tr(ru,"Paýlaş","Поделиться"))},
         text={Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
             OutlinedButton(onClick={showAttach=false;picker.launch(arrayOf("image/jpeg","image/png","application/pdf","text/plain"))},modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Surat / PDF / TXT","Фото / PDF / TXT"))}
             OutlinedButton(onClick={showAttach=false;showLocation=true},modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Ýerleşýän ýer","Геолокация"))}
-            OutlinedButton(onClick={showAttach=false;showFreight=true},modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Saýlanan ýük","Выбранный груз"))}
+            Text(tr(ru,"Wideo: mugt tarif üçin tassyklanmady.","Видео: не подтверждено для бесплатного тарифа."),color=muted,style=MaterialTheme.typography.bodySmall)
         }},confirmButton={TextButton(onClick={showAttach=false}){Text(tr(ru,"Ýap","Закрыть"))}})
     if(showLocation&&safe){
         var lat by remember{mutableStateOf("")};var lon by remember{mutableStateOf("")}
@@ -351,23 +362,6 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,
                 enabled=ChatLimits.validCoordinate(lat.toDoubleOrNull(),lon.toDoubleOrNull())){Text(tr(ru,"Ugrat","Отправить"))}},
             dismissButton={TextButton(onClick={showLocation=false}){Text(tr(ru,"Ýatyr","Отмена"))}})
     }
-    if(shareFreightId!=null&&safe){
-        val rows by remember{CargoDb.get(ctx).freight().observe()}.collectAsStateWithLifecycle(initialValue=emptyList())
-        val row=rows.firstOrNull{it.id==shareFreightId&&!it.domain().expired(today())}
-        AlertDialog(onDismissRequest=onShareHandled,title={Text(tr(ru,"Ýüki paýlaş","Поделиться грузом"))},
-            text={Text(row?.let(::freightSummary)?:tr(ru,"Ýazgy garaşylýar ýa-da möhleti geçdi.","Ожидание записи или истёк срок."))},
-            confirmButton={Button(onClick={row?.takeUnless{it.domain().expired(today())}?.let{enqueue(MessageKind.FREIGHT,freightSummary(it))};onShareHandled()},enabled=row!=null){Text(tr(ru,"Ugrat","Отправить"))}},
-            dismissButton={TextButton(onClick=onShareHandled){Text(tr(ru,"Ýatyr","Отмена"))}})
-    }
-    if(showFreight&&safe){
-        val rows by remember{CargoDb.get(ctx).freight().observe()}.collectAsStateWithLifecycle(initialValue=emptyList())
-        AlertDialog(onDismissRequest={showFreight=false},title={Text(tr(ru,"Ýerli ýük saýlaň","Выберите локальный груз"))},
-            text={LazyColumn(Modifier.heightIn(max=300.dp)){items(rows.filter{!it.domain().expired(today())}){r->
-                OutlinedButton(onClick={enqueue(MessageKind.FREIGHT,freightSummary(r));showFreight=false},modifier=Modifier.fillMaxWidth()){
-                    Text(r.fromCity+" → "+r.toCity+" · "+r.cargo)
-                }
-            }}},confirmButton={TextButton(onClick={showFreight=false}){Text(tr(ru,"Ýap","Закрыть"))}})
-    }
     image?.takeIf{safe}?.let{pic->
         AlertDialog(onDismissRequest={image=null},text={Image(pic,tr(ru,"Surat","Фото"),Modifier.fillMaxWidth())},
             confirmButton={TextButton(onClick={image=null}){Text(tr(ru,"Ýap","Закрыть"))}})
@@ -379,32 +373,40 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,
         }}){Text(tr(ru,"Aýyr","Удалить"))}},dismissButton={TextButton(onClick={showClear=false}){Text(tr(ru,"Ýatyr","Отмена"))}})
 }
 
-@Composable private fun lazyMessageList(messages:List<LocalMessage>,uid:String?,state:androidx.compose.foundation.lazy.LazyListState,ru:Boolean,modifier:Modifier,open:(LocalMessage)->Unit){
-    LazyColumn(modifier.fillMaxWidth().background(Color(0xFF11171B),RoundedCornerShape(14.dp)).padding(8.dp),
-        state=state,verticalArrangement=Arrangement.spacedBy(8.dp)){
+@Composable private fun lazyMessageList(messages:List<LocalMessage>,uid:String?,state:androidx.compose.foundation.lazy.LazyListState,ru:Boolean,modifier:Modifier,open:(LocalMessage)->Unit,reply:(LocalMessage)->Unit){
+    LazyColumn(modifier.fillMaxWidth().background(Color(0xFF142430)).padding(horizontal=10.dp),
+        state=state,verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(vertical=12.dp)){
         if(messages.isEmpty())item{Text(tr(ru,"Habar ýok","Сообщений нет"),color=muted,modifier=Modifier.padding(12.dp))}
         items(messages,key={it.id}){m->
             val own=m.senderUid==uid
             Box(Modifier.fillMaxWidth(),contentAlignment=if(own)Alignment.CenterEnd else Alignment.CenterStart){
-                Column(Modifier.fillMaxWidth(.85f).background(if(own)ownBubble else Color(0xFF222C33),RoundedCornerShape(12.dp)).padding(10.dp)){
+                Column(Modifier.widthIn(min=90.dp,max=305.dp).background(if(own)Color(0xFF286251) else Color(0xFF2A3C4A),
+                    RoundedCornerShape(topStart=15.dp,topEnd=15.dp,bottomStart=if(own)15.dp else 3.dp,bottomEnd=if(own)3.dp else 15.dp)).padding(10.dp)){
                     when(m.kind){
-                        MessageKind.TEXT,MessageKind.FREIGHT->Text(m.text)
-                        MessageKind.LOCATION->Text(tr(ru,"Ýerleşýän ýer: ","Геолокация: ")+m.lat+", "+m.lon)
-                        MessageKind.PHOTO,MessageKind.FILE,MessageKind.VOICE->OutlinedButton(onClick={open(m)}){
-                            Text(when(m.kind){MessageKind.PHOTO->tr(ru,"Suraty gör","Фото");MessageKind.VOICE->tr(ru,"Sesi diňle","Прослушать");else->tr(ru,"Faýly sakla: ","Сохранить: ")+m.filename})
+                        MessageKind.TEXT,MessageKind.FREIGHT->{
+                            if(m.kind==MessageKind.TEXT&&m.text.startsWith("↪ ")&&m.text.contains('\n')){
+                                Text(m.text.substringBefore('\n'),modifier=Modifier.fillMaxWidth().background(Color(0x22000000),RoundedCornerShape(6.dp)).padding(6.dp),style=MaterialTheme.typography.bodySmall,color=Color(0xFFC2E0D5))
+                                Spacer(Modifier.height(4.dp));Text(m.text.substringAfter('\n'),modifier=Modifier.clickable{reply(m)},style=MaterialTheme.typography.bodyLarge)
+                            }else Text(m.text,modifier=Modifier.clickable{reply(m)},style=MaterialTheme.typography.bodyLarge)
+                        }
+                        MessageKind.LOCATION->Text(tr(ru,"Ýerleşýän ýer: ","Геолокация: ")+m.lat+", "+m.lon,modifier=Modifier.clickable{reply(m)})
+                        MessageKind.PHOTO,MessageKind.FILE,MessageKind.VOICE->Row(Modifier.clickable{open(m)}.padding(3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                            Box(Modifier.size(42.dp).background(Color(0xFF3D7665),RoundedCornerShape(50)),contentAlignment=Alignment.Center){
+                                if(m.kind==MessageKind.VOICE)Text("▶",color=Color.White)else Icon(ImageVector.vectorResource(R.drawable.ic_file_open),null,tint=Color.White)
+                            }
+                            Column{
+                                Text(when(m.kind){MessageKind.PHOTO->tr(ru,"Suraty gör","Фото");MessageKind.VOICE->tr(ru,"Sesli habar","Голосовое");else->m.filename?:tr(ru,"Faýl","Файл")},fontWeight=FontWeight.SemiBold)
+                                Text(if(m.kind==MessageKind.VOICE)m.durationMs?.let{(it/1000).toString()+" sek"}?:"—" else tr(ru,"Açmak üçin bas","Нажмите, чтобы открыть"),color=muted,style=MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
-                    Text(stamp(m.serverAt?:m.createdAt)+(if(own)" · "+timeReceipt(m.receipt,ru)else ""),
-                        color=if(own&&m.receipt==Receipt.READ)mint else muted,style=MaterialTheme.typography.labelSmall)
+                    Row(Modifier.align(Alignment.End),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                        Text("↪",modifier=Modifier.clickable{reply(m)}.padding(horizontal=5.dp),color=muted,style=MaterialTheme.typography.labelMedium)
+                        Text(stamp(m.serverAt?:m.createdAt),color=muted,style=MaterialTheme.typography.labelSmall)
+                        if(own)Text(when(m.receipt){Receipt.QUEUED->"◷";Receipt.SENT->"✓";Receipt.DELIVERED,Receipt.READ->"✓✓";Receipt.FAILED->"!"},color=if(m.receipt==Receipt.READ)mint else muted,style=MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }
     }
 }
-private fun freightSummary(f:FreightRecord):String=buildString{
-    append(f.fromCountry+" "+f.fromCity+" → "+f.toCountry+" "+f.toCity)
-    append("\n"+f.cargo);f.tons?.let{append(" · "+it+" t")}
-    f.price?.let{append("\n"+it+" "+f.currency.orEmpty())}
-    f.pickupDate?.let{append("\n"+it)}
-    append("\n"+f.sourceLabel)
-}.take(1500)

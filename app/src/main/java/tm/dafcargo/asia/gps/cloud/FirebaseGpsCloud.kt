@@ -73,6 +73,7 @@ data class OwnerGpsState(
     val cost: CloudCostShare? = null,
     val costFromCache: Boolean = true,
     val costError: String? = null,
+    val pairFromCache:Boolean = true,
 )
 
 /** Only the dedicated Firebase project administrator can enroll the one owner UID.
@@ -422,7 +423,7 @@ class FirebaseGpsCloud(context: Context) : GpsTransport {
             var costErrorCode: String? = null
             fun emitState() {
                 trySend(OwnerGpsState(currentPair, latest, pairFromCache || sampleFromCache,
-                    gpsErrorCode, currentCost, pairFromCache || costFromCache, costErrorCode))
+                    gpsErrorCode, currentCost, pairFromCache || costFromCache, costErrorCode, pairFromCache))
             }
             fun clearLatest() {
                 latestListener?.remove()
@@ -444,7 +445,7 @@ class FirebaseGpsCloud(context: Context) : GpsTransport {
                     trySend(OwnerGpsState(error = "PAIR_UNAVAILABLE"))
                     return@addSnapshotListener
                 }
-                pairFromCache = snapshot?.metadata?.isFromCache ?: true
+                pairFromCache = snapshot?.metadata?.isFromCache != false || snapshot?.metadata?.hasPendingWrites() != false
                 val nextPair = snapshot?.let { linkOf(it, ownerUid) }
                 if (nextPair == currentPair) {
                     emitState()

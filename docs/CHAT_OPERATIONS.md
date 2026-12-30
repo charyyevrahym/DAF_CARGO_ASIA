@@ -1,13 +1,13 @@
-# Şahsy eýe–sürüji çaty — Code 4
+# Şahsy eýe–sürüji çaty — Code 8
 
-Çat GPS bilen şol bir **bir gezeklik tassyklanan jübütlik** ulanýar. Režim saýlamak özbaşdak rugsat däl. Firebase Spark config ýok bolsa çat we GPS OFF; ýük gözlegi we ýerli çykdajy hasaby işleýär.
+Çat GPS bilen şol bir **bir gezeklik tassyklanan jübütlik** ulanýar. Režim saýlamak özbaşdak rugsat däl. Firebase Spark config ýok bolsa çat we GPS OFF; ýerli maliýe hasaby işleýär.
 
 ## Mümkinçilikler
 - Tekst (UI max 2 000 nyşan).
 - Ses: ulanyjy düwmä basyp, microphone runtime rug­sady bilen foreground recording. 60 sekunt we 256 KiB-den geçmeýän M4A; background gizlin kayıt ýok.
 - Surat JPEG/PNG, JPEG compress mümkin; PDF we TXT own documents. Bir faýl 256 KiB maks. Nädogry MIME, path ýa-da uly faýl ret. Faýl local sandbox/SAF, diňe user-initiated viewing/save/play. Uly resminama ýa-da wideo upload ýok.
 - Geolokasiýa: ulanyjy aýratyn düwmä basyp tassyklanan soňky GPS nokady, aýratyn rugsatly bir gezeklik häzirki nokat ýa-da el bilen girizilen ýer; hiç hili avtomatiki gizlin chat location.
-- Ýük paýlaşmak: diňe rugsatly ýerli freight summary we source link. Goragly birža contact maglumatlary awtomatiki çykarylmaýar.
+- Ýük paýlaşmak aýryldy. Öňki habarlar taryh hökmünde saklanýar. Ýerli habar gözlegi we sitataly tekst jogaby bar (öňki Firestore schema bilen utgaşykly).
 - Status: QUEUED (SQLite), SENT (serwer transaction ACK), DELIVERED (alýan enjam SQLite saklady), READ (alýan enjamda hakykatdan görünýän habar; read-intent soň retry). Read status adam hakykatdan okandygyny kepillendirmeýär.
 - Offline local history/outbox. Inbox/queue exact stable IDs, bounded pages20, peer UID + generation scoping. Local cap 1 000 records we 64 MiB media; täze ýazgy sygmasa açyk duýduryş, ýalan delivered ýok.
 - Foreground chat real-time snapshots, 90 sec peer presence while visible; last-seen takmyn, connection validated ≠ peer online. Background WorkManager 15 min minimum best-effort, network/doze/force-stop sebäpli gijä galyp biler. Notification sessiz, private lockscreen, habaryň mazmuny görkezilmeýär. Günüň dowamynda FCM instant push kepilligi ýok.

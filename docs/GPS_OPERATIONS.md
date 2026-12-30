@@ -40,3 +40,6 @@ Resmi [Google Cloud onboarding/country restrictions](https://cloud.google.com/st
 - Sürüjiniň rugsat bermezligi, takyk GPS/notification off, explicit start, pause/resume, finish, revoke. Screen-off, force-stop, permission revoke, GPS off, process death. No hidden restart.
 - Ýerli SIM boýunça Türkmenistanda/Eýranda/Täjigistanda diňe rugsatly, şertlere laýyk network test: pairing, 30s/5min update, karta, internet kesilende outbox we dikeldilende iberiş. Hakyky koordinatlary test hasabatynda şahsy açyk maglumat hökmünde çap etme.
 - Ölçenen CPU/RAM/batareýa/API quota, iň bolmanda 30–60 minut hakyky driving/stationary. Device performance unverified until measured.
+
+## Code 8 · NAVIGATOR
+Karta ulaldylan native MapLibre görnüşinde, gündiz we gijeki raster görnüşi, zoom/merkezle we doly ekran. Sputnik mugt rugsatly çeşme tassyklanmansoň işjeň däl. Eýe enjamy diňe öz tassyklanan jübütliginden hakyky görlen server nokatlaryny ýerli `cargo-observed-route.db` bazasynda saklaýar; 30 gün/5000 nokat, gaýtalanmalar ýok, generation üýtgände öňki ýerli taryh arassalanýar. Ýitiren nokatlar ýa-da takyk ýol geometriýasy oýlap tapylmaýar; doly uzakdaky taryh däl. Köne GPS üçin häzirki tizlik görkezilmeýär.

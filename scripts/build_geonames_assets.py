@@ -1,5 +1,5 @@
-"""Reproduce the bundled offline city index from an official GeoNames zip.
-CC BY 4.0, see app/src/main/assets/geonames/NOTICE.txt. No freight or personal data."""
+"""Reproduce archived GeoNames regression fixtures from an official GeoNames zip.
+CC BY 4.0, see app/src/test/resources/geonames/NOTICE.txt. Not bundled in PRIVATE EDITION."""
 import gzip
 import pathlib
 import sys
