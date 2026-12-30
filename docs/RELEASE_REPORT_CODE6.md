@@ -1,4 +1,4 @@
-# Code6 — Ýük gözleginiň rugsatly mümkinçilikleri (barlag kandidaty)
+# Code6 — Ýük gözleginiň rugsatly mümkinçilikleri
 
 Esasy: Code5 main 19dc172. Täze wersiýa 0.6.0-alpha · Code6. ATLAS reňkleri, navigation we umumy gurluş üýtgemedi. Diňe gözlegiň zerur täze düwmeleri/filtrleri we ýük paýlaşmak goşuldy.
 
@@ -35,4 +35,14 @@ HTTP HEAD barlagy 12/13 salgy üçin 200; Ariberi 403. Bu diňe web salgysynyň 
 - Firebase Spark, Room/SQLite schema, package ID, permission manifest, GPS/karta/chat backend, sign/Codemagic öňküligine.
 
 ## Netije / synag
-Build we regression synaglary dowam edýär; bu kandidat heniz release hökmünde tassyklanmady. Test-only fixtures önümçilikde ulanylmaýar. Hakyky telefon, VPN, SIM, API entitlement we provider live responses barlanmady.
+- Android Kotlin Debug/Release: PASS; 127/127 JVM regression, 8 suite, 0 failure/error/skip (Code5 116 + 11 täze). Synthetic fixtures diňe tests-de.
+- Official Firestore emulator v1.21.0: 100 GPS/cost + 76 chat = **176/176**; Python Firebase configuration 6/6. Rules üýtgemedi, production Firebase-e ýazylmady.
+- Garaşsyz Kotlin actual city asset lookup: 11 ýurt/şäher PASS, 4 logic assertions PASS. Python: 3804 koordinat range, 11 belli şäher, gzip byte reproducibility PASS.
+- Ilkinji APK packaging auditi .gz giňeltmesiniň Android mergeAssets tarapyndan aýrylýandygyny tapdy. Native asset reader .tsv bilen düzedildi; `scripts/check_geonames_apk.py` final actual APK-da 11 asset we attribution-yň içerki bytes deňligini barlady.
+- Ilkinji build: 38m58s, 76 tasks. Düzedişden soň `:app:testDebugUnitTest :app:assembleRelease :app:lintRelease :app:lintDebug`: **BUILD SUCCESSFUL**, 7m37s, 84 task (26 executed, 58 up-to-date). Full Release/Debug Lint ikisinde 0 errors, 19 warnings, 1 hint.
+- Final unsigned release APK **36 929 983 bytes**, SHA256 `1534a99648082b8d8a32356f751112968d80d75b2c45c17d526aa01859eb6267`. AAPT package tm.dafcargo.asia, versionName 0.6.0-alpha, versionCode6, min26 / target37. ZIP CRC, `zipalign -c -P 16 4`, 6 native ELF ARM64+x86_64 PT_LOAD>=16384 PASS.
+- Code5 36 652 375 → Code6 36 929 983 bytes (+277 608; ~0,76%, offline city assets). CPU/RAM/batareýa telefon ölçegi däl.
+- Codemagic SHA256 d06d082f375a85eca74a38c448c2d55688f5a31384f01ca389922f629ca91523; Firebase rules SHA256 cc838295de113f4b132b5427ad2eaaa7790ace29d35c700a550e4fc7ae0d93f1. Code5 bilen deň.
+- Hakyky telefon/instrumentation, kompaniýa signing install, VPN/SIM, API entitlement we provider live responses barlanmady. Hakyky bazar maglumatlaryny görkezmek heniz mümkün däl: diňe web links we rugsatly ýerli import. Hakyky iki telefonda GPS near, chat share, signed upgrade synagy gerek.
+- Rahym rugsady bilen FURGON-a resmi mugt read-only API/rugsat soragy iberildi. Jogap gelýänçä LINK_ONLY; täjirçilik borjy ýa-da töleg ýok.
+- Codemagic: main / android-signed, öňki gol açary bilen Code5 üstüne gurnaň, uninstall etmäň.
