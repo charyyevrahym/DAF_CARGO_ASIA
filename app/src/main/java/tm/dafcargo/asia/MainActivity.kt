@@ -110,6 +110,7 @@ class MainActivity:ComponentActivity(){
     var nearRadius by remember{mutableStateOf("200")}
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val foreground=lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val driverSearchMode=remember(page){context.getSharedPreferences("cargo_gps_ui",android.content.Context.MODE_PRIVATE).getString("mode","driver")!="owner"}
     var shareId by remember{mutableStateOf<String?>(null)}
     LaunchedEffect(page){if(page!=Page.CHAT)shareId=null}
     DisposableEffect(page,foreground){
@@ -191,7 +192,7 @@ class MainActivity:ComponentActivity(){
     }
     val radius=nearRadius.toDoubleOrNull()?.takeIf{it.isFinite()&&it in 1.0..500.0}
     val matched=remember(active,filter,date,offerFilter,near,nearDistances,radius,nearExpired){
-        val rows=active.filter{it.domain().eligible(filter,date)&&offerFilter.accepts(it.domain())}
+        val rows=active.filter{row->row.domain().let{it.eligible(filter,date)&&offerFilter.accepts(it)}}
         if(near==null)rows else if(nearExpired)emptyList() else rows.filter{row->radius!=null&&(nearDistances[row.id]?:Double.POSITIVE_INFINITY)<=radius}.sortedBy{nearDistances[it.id]}
     }
     val selected=remember(active){active.filter{it.favorite}}
@@ -291,9 +292,10 @@ class MainActivity:ComponentActivity(){
                                 }finally{locating=false}
                             }
                         }
-                    },enabled=foreground&&!locating&&radius!=null,modifier=Modifier.fillMaxWidth()){
+                    },enabled=driverSearchMode&&foreground&&!locating&&radius!=null,modifier=Modifier.fillMaxWidth()){
                         Text(if(locating)l.t("GPS garaşylýar…","Ожидание GPS…")else l.t("GPS boýunça golaý ýerli ýükler","Локальные грузы рядом по GPS"))
                     }
+                    if(!driverSearchMode)Text(l.t("Golaýlyk gözlegi sürüjiniň telefonynda işleýär.","Поиск рядом работает на телефоне водителя."),color=Gold,style=MaterialTheme.typography.labelSmall)
                     Text(l.t("Bir gezeklik GPS; koordinat iberilmeýär. GeoNames şäher merkezine göni aralyk, ýol aralygy däl. Nämälim şäherler goşulmaýar.","Разовый GPS; координаты не отправляются. GeoNames: расстояние по прямой до центра города, не дорожное. Неизвестные города исключаются."),color=Muted,style=MaterialTheme.typography.labelSmall)
                     if(near!=null){
                         Text(if(nearExpired)l.t("GPS nokady köne. Täzeden bas.","GPS-позиция устарела. Повторите поиск.")else if(nearLoading)l.t("Şäherler hasaplanýar…","Расчёт городов…")else l.t("GPS filtri işjeň · 90 sekunt","GPS-фильтр активен · 90 секунд"),color=if(nearExpired)Gold else Mint,style=MaterialTheme.typography.labelSmall)
