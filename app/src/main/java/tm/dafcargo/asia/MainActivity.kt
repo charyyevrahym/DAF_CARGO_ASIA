@@ -47,6 +47,11 @@ import tm.dafcargo.asia.cost.*
 import tm.dafcargo.asia.network.NetworkStrip
 import tm.dafcargo.asia.chat.ChatPanel
 import tm.dafcargo.asia.chat.ChatRuntime
+import tm.dafcargo.asia.chat.currentChatPoint
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.Job
+import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -95,6 +100,29 @@ class MainActivity:ComponentActivity(){
     LaunchedEffect(chatRequest){if(chatRequest>0)page=Page.CHAT}
     var profile by remember { mutableStateOf(store.load()) }
     var filter by remember { mutableStateOf(SearchFilter()) }
+    var offerFilter by remember{mutableStateOf(LocalOfferFilter())}
+    var near by remember{mutableStateOf<NearPickup?>(null)}
+    var nearExpired by remember{mutableStateOf(false)}
+    var nearLoading by remember{mutableStateOf(false)}
+    var nearDistances by remember{mutableStateOf<Map<String,Double>>(emptyMap())}
+    var locating by remember{mutableStateOf(false)}
+    var nearJob by remember{mutableStateOf<Job?>(null)}
+    var nearRadius by remember{mutableStateOf("200")}
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val foreground=lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    var shareId by remember{mutableStateOf<String?>(null)}
+    LaunchedEffect(page){if(page!=Page.CHAT)shareId=null}
+    DisposableEffect(page,foreground){
+        onDispose{nearJob?.cancel();nearJob=null;near=null;nearExpired=false;locating=false;nearDistances=emptyMap()}
+    }
+    LaunchedEffect(near){
+        val n=near?:return@LaunchedEffect
+        delay((n.expiresAt-System.currentTimeMillis()).coerceAtLeast(0L))
+        nearExpired=true;nearDistances=emptyMap()
+    }
+    val gpsPerm=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){
+        scope.launch{snackbar.showSnackbar(l.t("GPS rugsadyny barla; golaý ýük düwmesine täzeden bas.","Проверьте разрешение GPS и снова нажмите поиск рядом."))}
+    }
     var extraFilters by rememberSaveable { mutableStateOf(false) }
     val all by dao.observe().collectAsStateWithLifecycle(initialValue=emptyList())
     val watch by dao.watchFlow().collectAsStateWithLifecycle(initialValue=null)
@@ -141,7 +169,31 @@ class MainActivity:ComponentActivity(){
     val valid=filter.valid()
     val date=today()
     val active=remember(all,date){all.filter{!it.domain().expired(date)}}
-    val matched=remember(active,filter,date){active.filter{it.domain().eligible(filter,date)}}
+    LaunchedEffect(near,active,nearExpired){
+        nearDistances=emptyMap();nearLoading=false
+        val point=near?:return@LaunchedEffect
+        if(nearExpired||!point.valid(System.currentTimeMillis()))return@LaunchedEffect
+        nearLoading=true
+        try{
+        nearDistances=withContext(Dispatchers.IO){
+            val indices=mutableMapOf<String,CityIndex?>()
+            active.mapNotNull{row->
+                val index=if(indices.containsKey(row.fromCountry))indices[row.fromCountry] else {
+                    val loaded=if(row.fromCountry in listOf("TM","IR","TJ","UZ","KZ","KG","AF","PK","CN","AZ","TR"))runCatching{
+                        context.assets.open("geonames/"+row.fromCountry+".tsv.gz").use{stream->CityIndex.read(GZIPInputStream(stream).reader(Charsets.UTF_8))}
+                    }.getOrNull() else null
+                    indices[row.fromCountry]=loaded;loaded
+                }
+                index?.find(row.fromCity)?.let{point.point.kmTo(it)}?.let{row.id to it}
+            }.toMap()
+        }
+        }finally{nearLoading=false}
+    }
+    val radius=nearRadius.toDoubleOrNull()?.takeIf{it.isFinite()&&it in 1.0..500.0}
+    val matched=remember(active,filter,date,offerFilter,near,nearDistances,radius,nearExpired){
+        val rows=active.filter{it.domain().eligible(filter,date)&&offerFilter.accepts(it.domain())}
+        if(near==null)rows else if(nearExpired)emptyList() else rows.filter{row->radius!=null&&(nearDistances[row.id]?:Double.POSITIVE_INFINITY)<=radius}.sortedBy{nearDistances[it.id]}
+    }
     val selected=remember(active){active.filter{it.favorite}}
     val navs=listOf(Triple(Page.SEARCH,Icons.Outlined.Search,l.t("Gözleg","Поиск")),
         Triple(Page.GPS,ImageVector.vectorResource(R.drawable.ic_gps),l.t("GPS","GPS")),
@@ -198,10 +250,10 @@ class MainActivity:ComponentActivity(){
                     CountrySelect(l.t("Nirä","Куда"),filter.toCountry,true,l){filter=filter.copy(toCountry=it)}
                     Field(l.t("Şäher (islege görä)","Город (необязательно)"),filter.toCity){filter=filter.copy(toCity=it)}
                     OutlinedButton(onClick={extraFilters=!extraFilters},modifier=Modifier.fillMaxWidth().testTag("atlas_filters")){
-                        val activeExtras=listOf(filter.pickupFrom,filter.pickupTo,filter.maxTons,filter.query).count{it.isNotBlank()}+if(filter.trailer!=Trailer.ANY)1 else 0
+                        val activeExtras=listOf(filter.pickupFrom,filter.pickupTo,filter.maxTons,filter.query,offerFilter.minPrice).count{it.isNotBlank()}+(if(filter.trailer!=Trailer.ANY)1 else 0)+(if(offerFilter.requireContact)1 else 0)
                         Text(l.t("Goşmaça filtrler","Дополнительные фильтры")+(if(activeExtras>0)" · $activeExtras" else ""),Modifier.weight(1f));Text(if(extraFilters)"−" else "+")
                     }
-                    if(extraFilters||!valid){
+                    if(extraFilters||!valid||!offerFilter.valid()){
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         Field(l.t("Ýükleniş: başy","Погрузка: с"),filter.pickupFrom,Modifier.weight(1f),"YYYY-MM-DD"){filter=filter.copy(pickupFrom=it)}
                         Field(l.t("Ýükleniş: soňy","Погрузка: до"),filter.pickupTo,Modifier.weight(1f),"YYYY-MM-DD"){filter=filter.copy(pickupTo=it)}
@@ -209,23 +261,58 @@ class MainActivity:ComponentActivity(){
                     TrailerSelect(filter.trailer,l){filter=filter.copy(trailer=it)}
                     Field(l.t("Maks. agram (t)","Макс. вес (т)"),filter.maxTons){filter=filter.copy(maxTons=it)}
                     Field(l.t("Ýüküň görnüşi","Вид груза"),filter.query){filter=filter.copy(query=it)}
+                    Field(l.t("Iň az baha (ýerli)","Мин. ставка (локально)"),offerFilter.minPrice){offerFilter=offerFilter.copy(minPrice=it)}
+                    if(offerFilter.minPrice.isNotBlank())CurrencySelect(offerFilter.currency,l){offerFilter=offerFilter.copy(currency=it)}
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Checkbox(offerFilter.requireContact,{offerFilter=offerFilter.copy(requireContact=it)})
+                        Text(l.t("Diňe aragatnaşykly ýerli ýazgylar","Только локальные записи с контактом"),style=MaterialTheme.typography.bodySmall)
+                    }
+                    if(!offerFilter.valid())Text(l.t("Bahany barla.","Проверьте ставку."),color=Red)
                     if(profile.trailer!=Trailer.ANY || profile.maxTons.isNotBlank()) TextButton(onClick={filter=filter.copy(trailer=profile.trailer,maxTons=profile.maxTons)}){Text(l.t("Ulag sazlamalaryny ulan","Применить параметры машины"))}
                     }
                     if(!valid) Text(l.t("Senäni we agramy barla.","Проверьте даты и вес."),color=Red,style=MaterialTheme.typography.bodySmall)
                     Button(onClick={page=Page.SOURCES},enabled=valid,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Icon(ImageVector.vectorResource(R.drawable.ic_language),null);Spacer(Modifier.width(8.dp));Text(l.t("Resmi saýtlarda gözle","Искать на официальных сайтах"))}
                     OutlinedButton(onClick={filter=filter.reversed()},modifier=Modifier.fillMaxWidth()){Icon(ImageVector.vectorResource(R.drawable.ic_swap_h),null);Spacer(Modifier.width(8.dp));Text(l.t("Gaýdyş ýükleri","Обратные грузы"))}
+                    if(extraFilters||near!=null||locating){
+                    Field(l.t("Golaýlyk radiusy (km)","Радиус рядом (км)"),nearRadius){nearRadius=it.take(7)}
+                    OutlinedButton(onClick={
+                        if(androidx.core.content.ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                            gpsPerm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
+                        }else{
+                            near=null;nearExpired=false;nearDistances=emptyMap();locating=true
+                            nearJob=scope.launch{
+                                try{
+                                    val point=currentChatPoint(context)
+                                    if(point==null)snackbar.showSnackbar(l.t("Täze takyk GPS nokady ýok.","Нет свежей точной GPS-позиции."))
+                                    else{
+                                        val now=System.currentTimeMillis()
+                                        near=NearPickup(GeoPoint(point.first,point.second),now-30_000L,now+90_000L)
+                                    }
+                                }finally{locating=false}
+                            }
+                        }
+                    },enabled=foreground&&!locating&&radius!=null,modifier=Modifier.fillMaxWidth()){
+                        Text(if(locating)l.t("GPS garaşylýar…","Ожидание GPS…")else l.t("GPS boýunça golaý ýerli ýükler","Локальные грузы рядом по GPS"))
+                    }
+                    Text(l.t("Bir gezeklik GPS; koordinat iberilmeýär. GeoNames şäher merkezine göni aralyk, ýol aralygy däl. Nämälim şäherler goşulmaýar.","Разовый GPS; координаты не отправляются. GeoNames: расстояние по прямой до центра города, не дорожное. Неизвестные города исключаются."),color=Muted,style=MaterialTheme.typography.labelSmall)
+                    if(near!=null){
+                        Text(if(nearExpired)l.t("GPS nokady köne. Täzeden bas.","GPS-позиция устарела. Повторите поиск.")else if(nearLoading)l.t("Şäherler hasaplanýar…","Расчёт городов…")else l.t("GPS filtri işjeň · 90 sekunt","GPS-фильтр активен · 90 секунд"),color=if(nearExpired)Gold else Mint,style=MaterialTheme.typography.labelSmall)
+                        TextButton(onClick={near=null;nearExpired=false;nearDistances=emptyMap()}){Text(l.t("Golaýlyk filtrini aýyr","Снять фильтр рядом"))}
+                    }
+                    }
                 }}
                 item{Row(verticalAlignment=Alignment.CenterVertically){
                     Title(l.t("Ýerli ýazgylar","Локальные записи"),Modifier.weight(1f))
                     BadgeLabel(matched.size.toString(),Mint)
                 }}
-                if(matched.isEmpty()) item{EmptyCard(l,l.t("Laýyk ýerli ýazgy ýok","Нет подходящих локальных записей"),l.t("Bu resmi biržalarda ýük ýok diýmek däl. Resmi gözlegi aç ýa-da öz rugsatly ýazgyňy goş.","Это не означает, что на биржах нет грузов. Откройте официальный поиск или добавьте разрешённую запись."))}
-                items(matched,key={it.id}){r->LoadCard(r,l,onOpen={detail=r},onFavorite={scope.launch{dao.favorite(r.id,!r.favorite)}})}
+                if(nearLoading)item{Text(l.t("Golaý şäherler barlanýar…","Проверяются ближайшие города…"),color=Muted)}
+                else if(matched.isEmpty()) item{EmptyCard(l,l.t("Laýyk ýerli ýazgy ýok","Нет подходящих локальных записей"),l.t("Bu resmi biržalarda ýük ýok diýmek däl. Resmi gözlegi aç ýa-da öz rugsatly ýazgyňy goş.","Это не означает, что на биржах нет грузов. Откройте официальный поиск или добавьте разрешённую запись."))}
+                items(matched,key={it.id}){r->LoadCard(r,l,onOpen={detail=r},onFavorite={scope.launch{dao.favorite(r.id,!r.favorite)}},nearKm=nearDistances[r.id].takeIf{near!=null})}
                 item{Section{
                     Row(verticalAlignment=Alignment.CenterVertically){
                         Column(Modifier.weight(1f)){
                             Title(l.t("Ugury yzarlamak","Отслеживание маршрута"))
-                            Text(l.t("Diňe täze ýerli ýazgylar; internetde awtomatiki gözleg rugsatsyz öçürilen.","Только новые локальные записи; онлайн-мониторинг без разрешения отключён."),style=MaterialTheme.typography.bodySmall,color=Muted)
+                            Text(l.t("Diňe ugur filtrleri boýunça täze ýerli ýazgylar. GPS/baha/kontakt filtrleri bildirişe degişli däl; internet gözlegi öçürilen.","Только новые локальные записи по маршруту. GPS/цена/контакт в уведомлениях не учитываются; онлайн-поиск отключён."),style=MaterialTheme.typography.bodySmall,color=Muted)
                         }
                         BadgeLabel(if(watch?.enabled==true)"ON" else "OFF",if(watch?.enabled==true)Mint else Muted)
                     }
@@ -251,9 +338,9 @@ class MainActivity:ComponentActivity(){
             Page.SOURCES->LazyColumn(Modifier.fillMaxSize().padding(pad),contentPadding=PaddingValues(horizontal=14.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 item{Title(l.t("Resmi ýük çeşmeleri","Официальные источники"))}
                 item{Section{
-                    BadgeLabel(l.t("0 API · 6 resmi saýt","0 API · 6 официальных сайтов"),Gold)
+                    BadgeLabel(l.t("0 API · ${Providers.policies.size} resmi saýt","0 API · ${Providers.policies.size} официальных сайтов"),Gold)
                     Text("${Countries.name(filter.fromCountry,ru).ifBlank{"*"}} → ${Countries.name(filter.toCountry,ru).ifBlank{"*"}}",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                    Text(l.t("Brauzerde barlagy dowam etdir. Filtrleri saýtda tassykla. Diňe YukOn-yň tassyklanan 3 ugry göni açylýar.","Продолжите в браузере. Проверьте фильтры на сайте. Прямые ссылки только для 3 проверенных маршрутов YukOn."),style=MaterialTheme.typography.bodySmall,color=Muted)
+                    Text(l.t("Brauzerde dowam et, filtrleri saýtda tassykla. YukOn üçin 3 ugur, FLAGMA üçin ýurt saýty açylýar.","Продолжите в браузере и проверьте фильтры. YukOn: 3 маршрута, FLAGMA: сайт страны."),style=MaterialTheme.typography.bodySmall,color=Muted)
                 }}
                 items(Providers.policies,key={it.id.name}){p->
                     Section{
@@ -282,7 +369,7 @@ class MainActivity:ComponentActivity(){
                 items(selected,key={it.id}){r->LoadCard(r,l,{detail=r},{scope.launch{dao.favorite(r.id,false)}})}
             }
             Page.GPS->GpsPanel(ru,Modifier.padding(pad),onChat={page=Page.CHAT},onSearch={page=Page.SEARCH},truckName=profile.truck.ifBlank{"DAF"},registration=profile.registration)
-            Page.CHAT->ChatPanel(ru,Modifier.padding(pad))
+            Page.CHAT->ChatPanel(ru,Modifier.padding(pad),shareFreightId=shareId,onShareHandled={shareId=null})
             Page.COST->CostPage(l,profile,costFreight,Modifier.padding(pad))
             Page.SETTINGS->ProfilePage(l,profile,Modifier.padding(pad),onGps={page=Page.GPS},onSources={page=Page.SOURCES},onChat={page=Page.CHAT},onLanguage={ru=!ru;store.language(ru)}){p->
                 profile=p;store.save(p);scope.launch{snackbar.showSnackbar(l.t("Ulag sazlandy","Машина сохранена"))}
@@ -306,7 +393,7 @@ class MainActivity:ComponentActivity(){
         val r=all.firstOrNull{it.id==old.id}
         if(r==null || r.domain().expired(today())){LaunchedEffect(old.id){detail=null}}
         else FreightDetails(r,l,onClose={detail=null},onOpen={open(it)},onCalculate={costFreight=r.domain();detail=null;page=Page.COST},
-            onDelete={scope.launch{dao.delete(r.id);detail=null}})
+            onShare={shareId=r.id;detail=null;page=Page.CHAT},onDelete={scope.launch{dao.delete(r.id);detail=null}})
     }
     if(showImport)AlertDialog(onDismissRequest={showImport=false},title={Text(l.t("Kompaniýanyň faýly","Файл компании"))},
         text={Text(l.t("Diňe öz kompaniýaňyň rugsatly ýük faýlyny saýla. Birža maglumatlaryny rugsatsyz göçürme. 1 MB / 250 ýazga çenli JSON.","Выберите только разрешённый файл грузов своей компании. Не копируйте данные бирж без разрешения. JSON до 1 МБ / 250 записей."))},
@@ -365,7 +452,7 @@ class MainActivity:ComponentActivity(){
     Text(lab,Modifier.weight(1f),color=Muted,style=MaterialTheme.typography.bodySmall)
     Text(value,Modifier.weight(1f),color=col,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.bodySmall)
 }}
-@Composable private fun LoadCard(r:FreightRecord,l:L,onOpen:()->Unit,onFavorite:()->Unit){val f=r.domain();Section {
+@Composable private fun LoadCard(r:FreightRecord,l:L,onOpen:()->Unit,onFavorite:()->Unit,nearKm:Double?=null){val f=r.domain();Section {
     Row(verticalAlignment=Alignment.CenterVertically){
         Column(Modifier.weight(1f)){
             BadgeLabel(l.t("ÝERLI · TASSYKLAMALY","ЛОКАЛЬНО · ПРОВЕРИТЬ"),Gold)
@@ -382,6 +469,7 @@ class MainActivity:ComponentActivity(){
     DataRow(l.t("Ýükleniş","Погрузка"),f.pickupDate?:"—")
     DataRow(l.t("Baha","Цена"),f.price?.let{"$it ${f.currency}"}?:"—",Mint)
     DataRow(l.t("Km başyna","За км"),f.grossPerKm()?.let{"${it.toPlainString()} ${f.currency}/km"}?:"—")
+    nearKm?.let{DataRow(l.t("Ýüklenýän şähere göni aralyk","По прямой до города погрузки"),"${it.toInt()} km",Mint)}
     DataRow(l.t("Çeşme","Источник"),f.sourceLabel)
     OutlinedButton(onClick=onOpen,modifier=Modifier.fillMaxWidth()){Text(l.t("Doly maglumat","Подробнее"))}
 }}
@@ -435,7 +523,7 @@ class MainActivity:ComponentActivity(){
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun FreightDetails(r:FreightRecord,l:L,onClose:()->Unit,onOpen:(String)->Unit,onCalculate:()->Unit,onDelete:()->Unit){
+@Composable private fun FreightDetails(r:FreightRecord,l:L,onClose:()->Unit,onOpen:(String)->Unit,onCalculate:()->Unit,onShare:()->Unit,onDelete:()->Unit){
     val f=r.domain()
     var confirmDelete by remember{mutableStateOf(false)}
     ModalBottomSheet(onDismissRequest=onClose,containerColor=Panel){
@@ -456,6 +544,7 @@ class MainActivity:ComponentActivity(){
             Text(l.t("Ýüküň we aragatnaşygyň hakyky ýagdaýyny sargytçy bilen özüň tassykla.","Самостоятельно подтвердите актуальность груза и контакта у заказчика."),color=Muted,style=MaterialTheme.typography.bodySmall)
             if(f.originalUrl!=null)OutlinedButton(onClick={onOpen(f.originalUrl)},modifier=Modifier.fillMaxWidth()){Text(l.t("Asyl salgyny aç","Открыть исходную ссылку"));Spacer(Modifier.width(6.dp));Icon(ImageVector.vectorResource(R.drawable.ic_open_external),null)}
             Button(onClick=onCalculate,modifier=Modifier.fillMaxWidth()){Text(l.t("Çykdajyny hasapla","Рассчитать расходы"))}
+            OutlinedButton(onClick=onShare,modifier=Modifier.fillMaxWidth()){Text(l.t("Çatda paýlaş","Поделиться в чате"))}
             TextButton(onClick={confirmDelete=true},modifier=Modifier.align(Alignment.End)){Text(l.t("Ýazgyny aýyr","Удалить запись"),color=Red)}
         }
     }
@@ -586,13 +675,13 @@ class MainActivity:ComponentActivity(){
             Title(l.t("Howpsuzlyk","Безопасность"))
             DataRow(l.t("Hasap","Аккаунт"),l.t("Gerek däl","Не требуется"))
             DataRow(l.t("Maglumat","Данные"),l.t("Şu telefonda","На этом телефоне"))
-            DataRow(l.t("API","API"),l.t("Rugsat ýok · 0/6","Нет разрешения · 0/6"),Gold)
+            DataRow(l.t("API","API"),l.t("Rugsat ýok · 0/${Providers.policies.size}","Нет разрешения · 0/${Providers.policies.size}"),Gold)
             Text(l.t("Programmada umumy gizlin API açary ýok. Üçünji tarap saýtlarynda olaryň öz giriş düzgünleri bolup biler.","В приложении нет общего секретного API-ключа. На сторонних сайтах действуют их собственные правила входа."),color=Muted,style=MaterialTheme.typography.bodySmall)
         }}
         item{Section{
             Title("DAF CARGO ASIA")
             Text(l.t("Kompaniýanyň içerki programmasy. DAF ýa-da ýük biržalary bilen resmi hyzmatdaşlyk tassyklanmady.","Внутреннее приложение компании. Официальное партнёрство с DAF или грузовыми биржами не подтверждено."),color=Muted,style=MaterialTheme.typography.bodySmall)
-            Text("ATLAS · 0.5.0-alpha",style=MaterialTheme.typography.labelSmall,color=Muted)
+            Text("ATLAS · 0.6.0-alpha",style=MaterialTheme.typography.labelSmall,color=Muted)
         }}
     }
     if(edit)ModalBottomSheet(onDismissRequest={edit=false},containerColor=Panel,modifier=Modifier.testTag("atlas_truck_sheet")){

@@ -38,11 +38,19 @@ enum class Trailer(val tk: String,val ru: String) {
 enum class SourceId(val title: String, val website: String) {
     COM_STIL("COM-STIL","https://com-stil.com/en/cargo"),
     FURGON("FURGON","https://furgon.pro/poisk-gruza"),
-    LARDI("Lardi-Trans","https://lardi-trans.com/"),
-    ATI("ATI.SU","https://ati.su/"),
+    LARDI("Lardi-Trans","https://lardi-trans.com/ru/gruz/"),
+    ATI("ATI.SU","https://loads.ati.su/"),
     DELLA("DELLA","https://della.eu/en/search"),
-    YUKON("YukOn Logistics","https://yukon.uz/ru/search/load");
+    YUKON("YukOn Logistics","https://yukon.uz/ru/search/load"),
+    TARGO("TARGO","https://targo.uz/ru/yuk-topish"),
+    FLAGMA("FLAGMA","https://flagma.uz/ru/gruzy.html"),
+    ARIBERI("Ariberi","https://ariberi.com/gruzy");
     fun urlFor(from: String,to: String): String {
+        if(this == FLAGMA) return when(from.ifBlank{to}){
+            "KZ"->"https://flagma.kz/gruzy.html"
+            "TJ"->"https://flagma-tj.com/ru/gruzy.html"
+            else->website
+        }
         if(this != YUKON) return website
         return when(from to to) {
             "IR" to "TJ" -> "https://yukon.uz/ru/search/load/iran-tajikistan"

@@ -37,6 +37,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import tm.dafcargo.asia.CargoDb
 import tm.dafcargo.asia.FreightRecord
+import tm.dafcargo.asia.today
 import tm.dafcargo.asia.gps.DriverTracker
 import tm.dafcargo.asia.gps.ui.CargoApplication
 import tm.dafcargo.asia.chat.cloud.*
@@ -58,7 +59,7 @@ private fun timeReceipt(r:Receipt,ru:Boolean)=when(r){
 }
 
 @Composable
-fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
+fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,shareFreightId:String?=null,onShareHandled:()->Unit={}){
     val ctx=LocalContext.current
     val app=ctx.applicationContext as CargoApplication
     val cloud=remember{ChatCloud(ctx)}
@@ -350,10 +351,18 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier){
                 enabled=ChatLimits.validCoordinate(lat.toDoubleOrNull(),lon.toDoubleOrNull())){Text(tr(ru,"Ugrat","Отправить"))}},
             dismissButton={TextButton(onClick={showLocation=false}){Text(tr(ru,"Ýatyr","Отмена"))}})
     }
+    if(shareFreightId!=null&&safe){
+        val rows by remember{CargoDb.get(ctx).freight().observe()}.collectAsStateWithLifecycle(initialValue=emptyList())
+        val row=rows.firstOrNull{it.id==shareFreightId&&!it.domain().expired(today())}
+        AlertDialog(onDismissRequest=onShareHandled,title={Text(tr(ru,"Ýüki paýlaş","Поделиться грузом"))},
+            text={Text(row?.let(::freightSummary)?:tr(ru,"Ýazgy garaşylýar ýa-da möhleti geçdi.","Ожидание записи или истёк срок."))},
+            confirmButton={Button(onClick={row?.takeUnless{it.domain().expired(today())}?.let{enqueue(MessageKind.FREIGHT,freightSummary(it))};onShareHandled()},enabled=row!=null){Text(tr(ru,"Ugrat","Отправить"))}},
+            dismissButton={TextButton(onClick=onShareHandled){Text(tr(ru,"Ýatyr","Отмена"))}})
+    }
     if(showFreight&&safe){
         val rows by remember{CargoDb.get(ctx).freight().observe()}.collectAsStateWithLifecycle(initialValue=emptyList())
         AlertDialog(onDismissRequest={showFreight=false},title={Text(tr(ru,"Ýerli ýük saýlaň","Выберите локальный груз"))},
-            text={LazyColumn(Modifier.heightIn(max=300.dp)){items(rows.filter{it.favorite}){r->
+            text={LazyColumn(Modifier.heightIn(max=300.dp)){items(rows.filter{!it.domain().expired(today())}){r->
                 OutlinedButton(onClick={enqueue(MessageKind.FREIGHT,freightSummary(r));showFreight=false},modifier=Modifier.fillMaxWidth()){
                     Text(r.fromCity+" → "+r.toCity+" · "+r.cargo)
                 }
@@ -396,5 +405,6 @@ private fun freightSummary(f:FreightRecord):String=buildString{
     append(f.fromCountry+" "+f.fromCity+" → "+f.toCountry+" "+f.toCity)
     append("\n"+f.cargo);f.tons?.let{append(" · "+it+" t")}
     f.price?.let{append("\n"+it+" "+f.currency.orEmpty())}
+    f.pickupDate?.let{append("\n"+it)}
     append("\n"+f.sourceLabel)
 }.take(1500)
