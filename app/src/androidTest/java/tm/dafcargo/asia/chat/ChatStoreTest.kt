@@ -45,6 +45,12 @@ class ChatStoreTest {
         assertFalse(s.hasPending(g,"driver"));assertNull(s.awaitingReceipt(g,"driver").single().bytes)
         assertArrayEquals(bytes,s.attachment(g,m.id)!!.bytes)
     }
+    @Test fun deletedMessageCannotReturnFromFeed()=withStore{s->
+        val m=msg();assertTrue(s.enqueue(m));assertFalse(s.deleteLocal(g,m.id))
+        val confirmed=m.copy(serverAt=123,receipt=Receipt.READ)
+        assertTrue(s.merge(confirmed));assertTrue(s.deleteLocal(g,m.id))
+        assertTrue(s.merge(confirmed));assertTrue(s.history(g).isEmpty())
+    }
     @Test fun generationRevokedAndLateWriterDenied()=withStore{s->
         val m=msg();assertTrue(s.enqueue(m));s.revoke(g)
         assertTrue(s.history(g).isEmpty());assertFalse(s.enqueue(msg()))

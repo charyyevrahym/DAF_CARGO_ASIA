@@ -48,11 +48,14 @@ class ConnectionMonitor(context:Context,private val onReconnect:()->Unit){
                     cap?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)==true->LinkKind.MOBILE
                     else->LinkKind.OTHER
                 }
+                // A SIM handover can keep the same Network handle. Do not persist IPs or SIM identifiers.
+                val route=n?.let{runCatching{cm.getLinkProperties(it)}.getOrNull()}
+                val fingerprint=route?.let{listOf(it.interfaceName,it.dnsServers,it.routes).hashCode()}?:0
                 val next=LinkReading(n?.networkHandle,kind,
                     cap?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)==true,
                     cap?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)==true,
                     runCatching{cm.isActiveNetworkMetered}.getOrDefault(true),
-                    cap?.linkDownstreamBandwidthKbps?.takeIf{it>0},vpn)
+                    cap?.linkDownstreamBandwidthKbps?.takeIf{it>0},vpn,fingerprint)
                 val previous=_state.value
                 val state=previous.update(next)
                 _state.value=state

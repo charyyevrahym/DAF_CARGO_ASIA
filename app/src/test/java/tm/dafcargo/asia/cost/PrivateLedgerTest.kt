@@ -20,6 +20,12 @@ class PrivateLedgerTest{
         assertEquals("4350",ledgerTotals(ledgerPeriod(rows,"USD",d,true)).net.toPlainString())
         assertEquals("50",ledgerTotals(ledgerPeriod(rows,"EUR",d,false)).net.toPlainString())
     }
+    @Test fun tripsCrossMonthsWithoutMixingCurrencies(){
+        val a=LedgerEntry("a",LedgerCategory.TRIP_INCOME,100.toBigDecimal(),"TMT",LocalDate.of(2026,1,30),"","TK-1")
+        val b=a.copy(id="b",category=LedgerCategory.DRIVER,amount=25.toBigDecimal(),date=a.date.plusMonths(1))
+        val rows=listOf(a,b,a.copy(currency="USD"),a.copy(trip="TK-2"))
+        assertEquals(75.toBigDecimal(),ledgerTotals(tripReport(rows,"TMT","TK-1")).net)
+    }
     @Test fun noIncomeAndNegativeProfit(){
         val t=LedgerTotals("0".toBigDecimal(),"5".toBigDecimal())
         assertNull(t.margin);assertEquals("-5",t.net.toPlainString())

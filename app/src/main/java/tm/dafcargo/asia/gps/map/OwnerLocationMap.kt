@@ -1,6 +1,13 @@
 package tm.dafcargo.asia.gps.map
 
 import android.content.Context
+import androidx.compose.foundation.*
+import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.core.content.ContextCompat
@@ -63,6 +70,8 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
+private const val NASA_HOST = "gibs.earthdata.nasa.gov"
+private const val NASA_TILE = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg"
 private const val OSM_TILE_HOST = "tile.openstreetmap.org"
 private const val OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright"
 private const val GPS_SOURCE = "driver-position"
@@ -75,6 +84,7 @@ private val MAP_STYLE = """
   "version": 8,
   "name": "DAF Cargo Asia",
   "sources": {
+    "world": {"type":"geojson","data":"asset://world.json","maxzoom":5},
     "osm": {
       "type": "raster",
       "tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
@@ -90,19 +100,20 @@ private val MAP_STYLE = """
     }
   },
   "layers": [
-    {"id": "background", "type": "background", "paint": {"background-color": "#E7E7E7"}},
+    {"id": "background", "type": "background", "paint": {"background-color": "#102430"}},
+    {"id":"land","type":"fill","source":"world","maxzoom":8,"paint":{"fill-color":"#254248"}},
+    {"id":"borders","type":"line","source":"world","maxzoom":8,"paint":{"line-color":"#668F92","line-width":1.1}},
     {"id": "osm", "type": "raster", "source": "osm"},
     {"id":"route-outline","type":"line","source":"$ROUTE_SOURCE","paint":{"line-color":"#FFFFFF","line-width":6}},
     {"id":"route-trail","type":"line","source":"$ROUTE_SOURCE","paint":{"line-color":"#218E6B","line-width":4}},
-    {"id": "driver-point", "type": "circle", "source": "$GPS_SOURCE",
-      "paint": {"circle-radius": 12, "circle-color": "#17685F",
-                "circle-stroke-width": 3, "circle-stroke-color": "#FFFFFF"}},
-    {"id":"vehicle-symbol","type":"symbol","source":"$GPS_SOURCE","layout":{"icon-image":"daf-vehicle","icon-size":0.58,"icon-allow-overlap":true,"icon-ignore-placement":true}}
+    {"id":"vehicle-symbol","type":"symbol","source":"$GPS_SOURCE","layout":{
+      "icon-image":["get","badge"],"icon-size":0.5,"icon-rotate":["get","course"],
+      "icon-rotation-alignment":"map","icon-allow-overlap":true,"icon-ignore-placement":true}}
   ]
 }
 """.trimIndent()
 
-private data class RealPoint(val lat: Double, val lon: Double) {
+private data class RealPoint(val lat: Double, val lon: Double,val course:Double?) {
     val validForMap: Boolean
         get() = lat.isFinite() && lon.isFinite() &&
             lat in -85.05112878..85.05112878 && lon in -180.0..180.0
@@ -110,11 +121,11 @@ private data class RealPoint(val lat: Double, val lon: Double) {
 
     // GeoJSON order is longitude, latitude. Never substitute coordinates for absent data.
     fun geoJson() =
-        """{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[$lon,$lat]}}"""
+        """{"type":"Feature","properties":{"course":${course?:0.0},"badge":"${if(course==null)"daf" else "daf-course"}"},"geometry":{"type":"Point","coordinates":[$lon,$lat]}}"""
 }
 
 /**
- * MapLibre has a process-wide HTTP Call.Factory. Restrict its use to standard OSM HTTPS tiles
+ * MapLibre has a process-wide HTTP Call.Factory. Restrict its use to OSM and NASA HTTPS tiles
  * while an owner map is started. In-flight map requests are cancelled when the last map stops.
  * Cache honours the origin's HTTP cache headers/conditional responses. The SDK also maintains
  * its own ordinary viewport tile cache; neither cache is used to download offline packs.
@@ -141,11 +152,11 @@ private object OwnerTileNetwork {
             .callTimeout(30, TimeUnit.SECONDS)
             .followRedirects(false)
             .followSslRedirects(false)
-            .retryOnConnectionFailure(false)
+            .retryOnConnectionFailure(true)
             .addInterceptor { chain ->
                 if (visibleMaps.get() <= 0) throw IOException("Owner map is not visible")
                 val request = chain.request()
-                if (!request.url.isHttps || request.url.host != OSM_TILE_HOST) {
+                if (!request.url.isHttps || request.url.host !in setOf(OSM_TILE_HOST,NASA_HOST)) {
                     throw IOException("Unexpected map resource host")
                 }
                 // OSM requires our own app identity. No credentials, coordinates, or Referer.
@@ -174,14 +185,15 @@ private object OwnerTileNetwork {
 }
 
 /**
- * A single MapView lifecycle, created only for a valid real owner-visible point. Destroy on
+ * A single MapView lifecycle, with an optional verified point. Destroy on
  * removal from Compose; pause/stop when the host activity does. No GPS permission or
  * location component is needed on the owner's phone.
  */
-private class OwnerMapController(private val context: Context, initial: RealPoint) {
+private class OwnerMapController(private val context: Context, initial: RealPoint?, private var mode:LayerMode) {
     private var point = initial
     private var route = """{"type":"FeatureCollection","features":[]}"""
-    private var night = false
+    var pitch by mutableStateOf(false)
+    var bearing by mutableStateOf(0f)
     private var map: MapLibreMap? = null
     private var styleReady: Style? = null
     private var styleRequested = false
@@ -202,21 +214,21 @@ private class OwnerMapController(private val context: Context, initial: RealPoin
         MapLibre.getInstance(context.applicationContext, null, WellKnownTileServer.MapLibre)
         OwnerTileNetwork.setup(context.applicationContext)
         val options = MapLibreMapOptions.createFromAttributes(context)
-            .camera(CameraPosition.Builder().target(initial.latLng()).zoom(12.0).build())
+            .camera(CameraPosition.Builder().target(initial?.latLng()?:LatLng(39.0,59.0)).zoom(if(initial==null)4.0 else 12.0).build())
             .textureMode(true)
             .minZoomPreference(2.0)
             .maxZoomPreference(19.0)
-            .rotateGesturesEnabled(false)
-            .tiltGesturesEnabled(false)
+            .rotateGesturesEnabled(true)
+            .tiltGesturesEnabled(true)
             .setPrefetchZoomDelta(0)
-            .attributionEnabled(true)
+            .attributionEnabled(false).compassEnabled(false).logoEnabled(false)
         view = MapView(context, options)
         view.addOnDidFailLoadingMapListener { indicateProblem() }
         view.addOnTileActionListener { operation, _, _, _, _, _, source ->
             if (source == "osm" && operation == TileOperation.Error) indicateProblem()
         }
         view.addOnDidFinishRenderingMapListener { fullyRendered ->
-            if (fullyRendered) view.post { if (!destroyed && started) { fullyRenderedOnce = true; mapIssue = false; view.removeCallbacks(loadTimeout) } }
+            if (fullyRendered) view.post { if (!destroyed && started) { fullyRenderedOnce = true; view.removeCallbacks(loadTimeout) } }
         }
         view.onCreate(null)
         view.setMaximumFps(30)
@@ -225,6 +237,10 @@ private class OwnerMapController(private val context: Context, initial: RealPoin
         view.getMapAsync { ready ->
             if (!destroyed) {
                 map = ready
+                ready.addOnCameraMoveListener {
+                    bearing=ready.cameraPosition.bearing.toFloat()
+                    pitch=ready.cameraPosition.tilt>5
+                }
                 ready.addOnCameraMoveStartedListener { reason ->
                     if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                         following = false
@@ -245,39 +261,64 @@ private class OwnerMapController(private val context: Context, initial: RealPoin
         if (!started || destroyed || styleRequested) return
         styleRequested = true
         val revision=++styleRevision
-        val styleJson=if(night)MAP_STYLE.replace("""{"id": "osm", "type": "raster", "source": "osm"}""","""{"id":"osm","type":"raster","source":"osm","paint":{"raster-brightness-max":0.65,"raster-brightness-min":0.12,"raster-saturation":-0.65}}""") else MAP_STYLE
+        val styleJson=if(mode==LayerMode.SPACE) MAP_STYLE
+            .replace("https://tile.openstreetmap.org/{z}/{x}/{y}.png",NASA_TILE)
+            .replace("\"maxzoom\": 19","\"maxzoom\": 8")
+            .replace("<a href='https://www.openstreetmap.org/copyright'>© OpenStreetMap contributors</a>","NASA EOSDIS GIBS")
+        else if(mode==LayerMode.NIGHT)MAP_STYLE.replace("#102430","#15232A").replace("""{"id": "osm", "type": "raster", "source": "osm"}""","""{"id":"osm","type":"raster","source":"osm","paint":{"raster-brightness-max":0.46,"raster-brightness-min":0.04,"raster-saturation":-0.65}}""") else MAP_STYLE
         current.setStyle(Style.Builder().fromJson(styleJson)) { loaded ->
             if (!destroyed && revision==styleRevision) {
                 styleReady = loaded
                 safelyUpdate {
-                    ContextCompat.getDrawable(context,R.drawable.ic_truck)?.mutate()?.let{drawable->
-                        val bitmap=Bitmap.createBitmap(34,34,Bitmap.Config.ARGB_8888)
-                        drawable.setTint(android.graphics.Color.WHITE);drawable.setBounds(1,1,33,33)
-                        drawable.draw(Canvas(bitmap));loaded.addImage("daf-vehicle",bitmap)
-                    }
+                    loaded.addImage("daf",badge(false))
+                    loaded.addImage("daf-course",badge(true))
+                    styleReady?.getSourceAs<GeoJsonSource>(ROUTE_SOURCE)?.setGeoJson(route)
                     applyPoint(recenter = true)
                 }
             }
         }
     }
 
-    private fun applyPoint(recenter: Boolean) {
-        if (destroyed || !started) return
-        styleReady?.getSourceAs<GeoJsonSource>(GPS_SOURCE)?.setGeoJson(point.geoJson())
-        styleReady?.getSourceAs<GeoJsonSource>(ROUTE_SOURCE)?.setGeoJson(route)
-        if (recenter && following) map?.animateCamera(CameraUpdateFactory.newLatLng(point.latLng()), 450)
+    private fun badge(directed:Boolean):Bitmap{
+        val result=Bitmap.createBitmap(112,112,Bitmap.Config.ARGB_8888)
+        result.density=android.util.DisplayMetrics.DENSITY_DEFAULT
+        val c=Canvas(result)
+        val ink=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        ink.color=android.graphics.Color.WHITE
+        c.drawCircle(56f,56f,43f,ink)
+        if(directed) c.drawPath(android.graphics.Path().apply{moveTo(56f,0f);lineTo(36f,21f);lineTo(76f,21f);close()},ink)
+        ink.color=0xff103731.toInt()
+        c.drawCircle(56f,56f,38f,ink)
+        ink.color=0xff73ffcc.toInt()
+        if(directed)c.drawPath(android.graphics.Path().apply{moveTo(56f,6f);lineTo(44f,20f);lineTo(68f,20f);close()},ink)
+        ink.textSize=28f;ink.isFakeBoldText=true;ink.textAlign=android.graphics.Paint.Align.CENTER
+        c.drawText("DAF",56f,65f,ink)
+        return result
     }
 
-    fun update(next: RealPoint) {
-        if (destroyed || !next.validForMap || next == point) return
+    private fun applyPoint(recenter: Boolean) {
+        if (destroyed || !started) return
+        styleReady?.getSourceAs<GeoJsonSource>(GPS_SOURCE)?.setGeoJson(point?.geoJson()?:"""{"type":"FeatureCollection","features":[]}""")
+        if(recenter && following && point!=null) map?.animateCamera(CameraUpdateFactory.newLatLng(point!!.latLng()),450)
+
+    }
+
+    fun update(next: RealPoint?) {
+        if (destroyed || next?.validForMap==false || next == point) return
         point = next
         safelyUpdate { applyPoint(recenter = true) }
     }
 
     fun setRoute(value:String){if(route==value)return;route=value;safelyUpdate{styleReady?.getSourceAs<GeoJsonSource>(ROUTE_SOURCE)?.setGeoJson(value)}}
-    fun setNight(value:Boolean){
-        if(night==value)return
-        night=value;styleRequested=false;styleReady=null;fullyRenderedOnce=false
+    fun changeCamera(north:Boolean) = safelyUpdate {
+        val current=map?:return@safelyUpdate
+        val state=CameraPosition.Builder(current.cameraPosition)
+        if(north) state.bearing(0.0) else state.tilt(if(pitch)0.0 else 50.0)
+        current.animateCamera(CameraUpdateFactory.newCameraPosition(state.build()),420)
+    }
+    fun layer(value:LayerMode){
+        if(mode==value)return
+        mode=value;mapIssue=false;styleRequested=false;styleReady=null;fullyRenderedOnce=false
         safelyUpdate{loadStyleIfVisible()}
     }
     fun zoom(delta:Double){if(started&&!destroyed)safelyUpdate{map?.animateCamera(CameraUpdateFactory.zoomBy(delta),300)}}
@@ -351,48 +392,41 @@ private class OwnerMapController(private val context: Context, initial: RealPoin
     }
 }
 
-/**
- * Render one real GPS point in owner mode. The caller must pass the paired owner's authorised
- * location snapshot, and must not compose this map when that pairing is unavailable/revoked.
- * No requests are initiated for absent or invalid coordinates. Map failure does not invalidate
- * independently received GPS measurements.
- */
+private enum class LayerMode(val title:String){DAY("Gündiz"),NIGHT("Gije"),SPACE("Sputnik")}
+
+// Without an authorised sample the viewport is regional and the vehicle source stays empty.
 @Composable
 fun OwnerLocationMap(
-    lat: Double,
-    lon: Double,
+    lat: Double?,
+    lon: Double?,
     modifier: Modifier = Modifier,
-    russian: Boolean = false,
+    course:Double?=null,
     routeJson:String="""{"type":"FeatureCollection","features":[]}""",
     large:Boolean=false,
+    expanded:Boolean=false,
     onExpand:(()->Unit)?=null
 ) {
-    val location = RealPoint(lat, lon)
-    if (!location.validForMap) {
-        Text(
-            if (russian) "Карта недоступна для этих координат. Статус GPS указан отдельно."
-            else "Bu koordinatlary kartada görkezmek mümkin däl. GPS ýagdaýy aýratyn görkezilýär.",
-            modifier = modifier,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        return
-    }
-
+    val location=if(lat!=null&&lon!=null)RealPoint(lat,lon,course).takeIf{it.validForMap} else null
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val uriHandler = LocalUriHandler.current
     var controller by remember(context, owner) { mutableStateOf<OwnerMapController?>(null) }
     var creationFailed by remember(context, owner) { mutableStateOf(false) }
     var retry by remember(context, owner) { mutableStateOf(0) }
-    var night by remember{mutableStateOf(context.getSharedPreferences("private_map",Context.MODE_PRIVATE).getBoolean("night",false))}
-
+    val prefs=remember{context.getSharedPreferences("private_map",Context.MODE_PRIVATE)}
+    var layer by remember{mutableStateOf(when{
+        prefs.getBoolean("satellite",false)->LayerMode.SPACE
+        prefs.getBoolean("night",true)->LayerMode.NIGHT
+        else->LayerMode.DAY
+    })}
+    var menu by remember{mutableStateOf(false)}
     DisposableEffect(context, owner, retry) {
         val instance = try {
-            OwnerMapController(context, location)
+            OwnerMapController(context, location,layer)
         } catch (_: Exception) {
             null
         } catch (_: LinkageError) {
-            // Optional native map support must not take down freight/GPS status.
+            // Keep GPS status accessible even if the native renderer cannot start.
             null
         }
         creationFailed = instance == null
@@ -410,36 +444,51 @@ fun OwnerLocationMap(
 
     LaunchedEffect(controller, location) { controller?.update(location) }
     LaunchedEffect(controller, routeJson){controller?.setRoute(routeJson)}
-    LaunchedEffect(controller,night){controller?.setNight(night)}
-
-    Column(modifier=modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(2.dp)){
+    LaunchedEffect(controller,layer){controller?.layer(layer)}
+    Box(modifier.fillMaxWidth().then(if(large)Modifier.fillMaxHeight() else Modifier.height(350.dp))){
         val current=controller
         if(current!=null){
-            Box(if(large)Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(350.dp)){
-                key(current){AndroidView(factory={current.view},modifier=Modifier.fillMaxSize())}
-                Row(Modifier.align(Alignment.TopStart).padding(10.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                    FilledTonalButton(onClick={night=false;context.getSharedPreferences("private_map",Context.MODE_PRIVATE).edit().putBoolean("night",false).apply()},contentPadding=PaddingValues(horizontal=10.dp)){Text(if(russian)"День" else "Gündiz")}
-                    FilledTonalButton(onClick={night=true;context.getSharedPreferences("private_map",Context.MODE_PRIVATE).edit().putBoolean("night",true).apply()},contentPadding=PaddingValues(horizontal=10.dp)){Text(if(russian)"Ночь" else "Gije")}
-                    FilledTonalButton(onClick={},enabled=false,contentPadding=PaddingValues(horizontal=7.dp)){Text(if(russian)"Спутник" else "Sputnik",style=MaterialTheme.typography.labelSmall)}
+            key(current){AndroidView(factory={current.view},modifier=Modifier.fillMaxSize())}
+            Box(Modifier.align(Alignment.TopStart).padding(10.dp)){
+                FilledTonalButton(onClick={menu=true}){
+                    Text(layer.title);Icon(Icons.Default.ArrowDropDown,"Karta görnüşi")
                 }
-                Column(Modifier.align(Alignment.CenterEnd).padding(end=12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                    if(onExpand!=null)FilledTonalButton(onClick=onExpand,contentPadding=PaddingValues(8.dp)){Text(if(large)"×" else "⛶")}
-                    FilledTonalIconButton(onClick={current.zoom(1.0)}){Icon(Icons.Filled.Add,if(russian)"Приблизить" else "Ulalt")}
-                    FilledTonalIconButton(onClick={current.zoom(-1.0)}){Text("−",style=MaterialTheme.typography.titleLarge)}
-                    FilledTonalIconButton(onClick=current::recenter){Icon(ImageVector.vectorResource(R.drawable.ic_gps),if(russian)"К машине" else "Ulaga dolan")}
-                }
-                Box(Modifier.align(Alignment.BottomStart).background(Color(0xD91B2B31),RoundedCornerShape(topEnd=8.dp))){
-                    TextButton(onClick={runCatching{uriHandler.openUri(OSM_COPYRIGHT)}},contentPadding=PaddingValues(horizontal=8.dp)){Text("© OpenStreetMap contributors",style=MaterialTheme.typography.labelSmall)}
-                }
-                if(current.mapIssue)Box(Modifier.align(Alignment.BottomEnd).padding(bottom=44.dp,end=8.dp)){
-                    FilledTonalButton(onClick={retry++}){Text(if(russian)"Повторить" else "Karta gaýtala")}
+                DropdownMenu(menu,{menu=false}){
+                    LayerMode.entries.forEach { item ->
+                        DropdownMenuItem(text={Text(item.title)},onClick={
+                            layer=item;menu=false
+                            prefs.edit().putBoolean("night",item==LayerMode.NIGHT).putBoolean("satellite",item==LayerMode.SPACE).apply()
+                        })
+                    }
                 }
             }
-        }else{
-            Box(Modifier.fillMaxWidth().height(180.dp).background(Color(0xFF203035)),contentAlignment=Alignment.Center){
-                Column(horizontalAlignment=Alignment.CenterHorizontally){Text(if(creationFailed){if(russian)"Не удалось открыть карту" else "Karta açylmady"}else{if(russian)"Открываем карту…" else "Karta açylýar…"})
-                    if(creationFailed)TextButton(onClick={retry++}){Text(if(russian)"Повторить" else "Gaýtadan aç")}}
+            Column(Modifier.align(Alignment.CenterEnd).padding(top=64.dp,end=10.dp,bottom=8.dp).verticalScroll(rememberScrollState()),
+                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
+                if(onExpand!=null)FilledTonalIconButton(onClick=onExpand){
+                    Icon(if(expanded)Icons.Default.Close else ImageVector.vectorResource(R.drawable.ic_expand),"Ekrany üýtget")
+                }
+                FilledTonalIconButton(onClick={current.changeCamera(true)}){
+                    Icon(ImageVector.vectorResource(R.drawable.ic_compass),"Demirgazyga öwür",Modifier.rotate(-current.bearing),tint=Color.Unspecified)
+                }
+                FilledTonalIconButton(onClick={current.changeCamera(false)}){Text(if(current.pitch)"2D" else "3D",fontWeight=FontWeight.Bold)}
+                FilledTonalIconButton(onClick={current.zoom(1.0)}){Icon(Icons.Filled.Add,"Ulalt")}
+                FilledTonalIconButton(onClick={current.zoom(-1.0)},modifier=Modifier.semantics{contentDescription="Kiçelt"}){Text("−",style=MaterialTheme.typography.titleLarge)}
+                if(location!=null)FilledIconButton(onClick=current::recenter){Icon(ImageVector.vectorResource(R.drawable.ic_gps),"Ulaga dolan")}
             }
-        }
+            Column(Modifier.align(Alignment.BottomStart).padding(8.dp).widthIn(max=216.dp)){
+                if(current.mapIssue)Surface(shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.surface){
+                    Column(Modifier.padding(start=12.dp,end=12.dp,top=10.dp)){
+                        Text("Kartanyň käbir bölekleri ýüklenmedi",style=MaterialTheme.typography.bodySmall)
+                        TextButton(onClick={retry++}){Text("Gaýtadan ýükle")}
+                    }
+                }
+                val nasa=layer==LayerMode.SPACE
+                Text(if(nasa)"NASA GIBS · Blue Marble" else "© OpenStreetMap · Natural Earth",
+                    Modifier.background(Color(0xDF101B23),RoundedCornerShape(8.dp)).clickable{
+                        runCatching{uriHandler.openUri(if(nasa)"https://www.earthdata.nasa.gov/about/esdis/eosdis/gibs" else OSM_COPYRIGHT)}
+                    }.padding(8.dp),color=Color.White,style=MaterialTheme.typography.labelSmall)
+            }
+        }else if(creationFailed)Button(onClick={retry++},modifier=Modifier.align(Alignment.Center)){Text("Kartany täzeden aç")}
+        else CircularProgressIndicator(Modifier.align(Alignment.Center))
     }
 }

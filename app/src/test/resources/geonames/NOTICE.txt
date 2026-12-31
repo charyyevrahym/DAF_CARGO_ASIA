@@ -1,5 +1,0 @@
-GeoNames city data (cities15000.zip, download 2026-12-30), https://www.geonames.org/
-Source: https://download.geonames.org/export/dump/cities15000.zip
-CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
-Modified: selected 11 country codes, retained city ID, latitude, longitude and names; removed other fields and selected aliases.
-This is approximate city-center data, not freight inventory or road routing. No warranty.

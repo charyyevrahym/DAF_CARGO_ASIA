@@ -20,7 +20,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import tm.dafcargo.asia.DriverStore
 import tm.dafcargo.asia.MainActivity
 
 /**
@@ -236,12 +235,11 @@ class LocationForegroundService : Service(), LocationListener {
             .onSuccess{lastNotificationNotice=notice}
     }
     private fun notification(notice:DriverNotice):Notification {
-        val ru=DriverStore(this).russian()
-        val title=if(ru)"GPS рейса включён" else "Saparyň GPS-i açyk"
+        val title="Saparyň GPS-i açyk"
         val body=when(notice){
-            DriverNotice.GPS_UNAVAILABLE->if(ru)"GPS недоступен. Координаты не получены." else "GPS elýeterli däl. Ýerleşiş alınmady."
-            DriverNotice.SHARING->if(ru)"Передача только в текущем рейсе." else "Diňe şu saparyň ýerleşişi paýlaşylýar."
-            else->if(ru)"Ожидание достоверной позиции." else "Ygtybarly ýerleşişe garaşylýar."
+            DriverNotice.GPS_UNAVAILABLE->"GPS elýeterli däl. Ýerleşiş alınmady."
+            DriverNotice.SHARING->"Diňe şu saparyň ýerleşişi paýlaşylýar."
+            else->"Ygtybarly ýerleşişe garaşylýar."
         }
         val open=PendingIntent.getActivity(this,710,Intent(this,MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -251,7 +249,7 @@ class LocationForegroundService : Service(), LocationListener {
             .setSmallIcon(android.R.drawable.ic_menu_mylocation).setContentTitle(title).setContentText(body)
             .setOngoing(true).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentIntent(open).addAction(0,if(ru)"Выключить GPS" else "GPS öçür",stop).build()
+            .setContentIntent(open).addAction(0,"GPS öçür",stop).build()
     }
     override fun onDestroy(){
         unregister()

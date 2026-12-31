@@ -5,7 +5,7 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     assert not any(x.startswith("assets/geonames/") for x in names),"Legacy freight asset bundled"
     assert any(x.startswith("lib/arm64-v8a/") and x.endswith(".so") for x in names),"ARM64 libs absent"
     assert any(x.startswith("lib/x86_64/") and x.endswith(".so") for x in names),"x86_64 libs absent"
-    retired=[b"Ltm/dafcargo/asia/BijackClient;",b"Ltm/dafcargo/asia/Providers;",b"Ltm/dafcargo/asia/CompanyImport;"]
+    retired=[b"Ltm/dafcargo/asia/SearchFilter;",b"Ltm/dafcargo/asia/SourceId;",b"bijack.ir",b"Ltm/dafcargo/asia/BijackClient;",b"Ltm/dafcargo/asia/Providers;",b"Ltm/dafcargo/asia/CompanyImport;"]
     for f in names:
         if f.startswith("classes") and f.endswith(".dex"):
             data=apk.read(f)

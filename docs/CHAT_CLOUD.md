@@ -1,3 +1,5 @@
+> **Code 9** · Aşakdaky ýazgy öňki wersiýa degişlidir. MP4 üçin täze düzgünler we çäkler [şu ýerde](CHAT_OPERATIONS.md) görkezildi.
+
 # Code 3 · Two-device chat / Iki enjamyň şahsy çaty
 
 ## Access model and actual behavior

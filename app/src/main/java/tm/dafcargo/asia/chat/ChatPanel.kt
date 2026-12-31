@@ -14,7 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,7 +40,20 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import tm.dafcargo.asia.gps.DriverTracker
+import tm.dafcargo.asia.Person
+import tm.dafcargo.asia.label
+import tm.dafcargo.asia.Avatar
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.testTag
+import android.widget.VideoView
+import android.widget.MediaController
 import tm.dafcargo.asia.gps.ui.CargoApplication
 import tm.dafcargo.asia.chat.cloud.*
 import java.time.Instant
@@ -52,22 +65,19 @@ private val panel=Color(0xFF181E22)
 private val ownBubble=Color(0xFF1D493A)
 private val muted=Color(0xFFA1AFB6)
 private val gold=Color(0xFFEDC27A)
-private fun tr(ru:Boolean,tk:String,r:String)=if(ru)r else tk
 private fun stamp(ms:Long)=runCatching{Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))}.getOrDefault("—")
-private fun timeReceipt(r:Receipt,ru:Boolean)=when(r){
-    Receipt.QUEUED->tr(ru,"Nobatda","В очереди");Receipt.SENT->tr(ru,"Iberildi","Отправлено")
-    Receipt.DELIVERED->tr(ru,"Gowuşdy","Доставлено");Receipt.READ->tr(ru,"Okaldy","Прочитано")
-    Receipt.FAILED->tr(ru,"Iberilmedi","Не отправлено")
+private fun timeReceipt(r:Receipt)=when(r){
+    Receipt.QUEUED->"Nobatda";Receipt.SENT->"Iberildi"
+    Receipt.DELIVERED->"Gowuşdy";Receipt.READ->"Okaldy"
+    Receipt.FAILED->"Iberilmedi"
 }
 
 @Composable
-fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,onBack:()->Unit={},onSettings:()->Unit={}){
+fun ChatPanel(modifier:Modifier=Modifier,onBack:()->Unit={},onSettings:()->Unit={}){
     val ctx=LocalContext.current
     val app=ctx.applicationContext as CargoApplication
     val cloud=remember{ChatCloud(ctx)}
     val store=remember{ChatStore.get(ctx)}
-    val driver=remember{DriverTracker(ctx)}
-    val status by driver.status.collectAsStateWithLifecycle()
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val scope=rememberCoroutineScope()
     var resumed by remember{mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
@@ -93,9 +103,22 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,onBack:()->Unit={},onSetting
     var chosenFile by remember{mutableStateOf<LocalMessage?>(null)}
     var image by remember{mutableStateOf<ImageBitmap?>(null)}
     var recording by remember{mutableStateOf(false)}
+    var selected by remember(link?.generation){mutableStateOf<LocalMessage?>(null)}
+    var video by remember(link?.generation){mutableStateOf<java.io.File?>(null)}
+    var peaks by remember{mutableStateOf(emptyList<Int>())}
+    var posting by remember{mutableStateOf(false)}
     var playing by remember{mutableStateOf(false)}
     val voice=remember{VoiceSession(ctx)}
     val playback=remember{VoicePlayback(ctx)}
+    LaunchedEffect(recording){
+        if(recording){
+            peaks=emptyList()
+            while(isActive){
+                delay(125)
+                voice.peak()?.let{peaks=(peaks+it).takeLast(480)}
+            }
+        }
+    }
     var limit by remember{mutableIntStateOf(80)}
     var messages by remember{mutableStateOf<List<LocalMessage>>(emptyList())}
     val rev by ChatRuntime.revision.collectAsStateWithLifecycle()
@@ -115,13 +138,15 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,onBack:()->Unit={},onSetting
     fun enqueue(kind:MessageKind,body:String="",draft:MediaDraft?=null,lat:Double?=null,lon:Double?=null){
         val pair=link?:return
         val me=uid?:return
-        if(!safeNow||pair.peer(me)==null)return
-        val m=LocalMessage(generation=pair.generation,senderUid=me,kind=kind,text=body,mime=draft?.mime,
+        if(!safeNow||posting||pair.peer(me)==null)return
+        posting=true
+        val m=LocalMessage(generation=pair.generation,senderUid=me,kind=kind,text=if(kind==MessageKind.VOICE)voiceCaption(peaks,draft?.durationMs?:0)else body,mime=draft?.mime,
             filename=draft?.filename,bytes=draft?.bytes,lat=lat,lon=lon,durationMs=draft?.durationMs)
         scope.launch{
-            val ok=withContext(Dispatchers.IO){store.enqueue(m)}
-            if(ok){text="";reply=null;media=null;error=null;ChatRuntime.bump();ChatRuntime.schedule(ctx)}
-            else notifyError(tr(ru,"Habar saklanmady: çäk ýa-da ygtyýar.","Не сохранено: лимит или нет разрешения."))
+            val ok=runCatching{withContext(Dispatchers.IO){store.enqueue(m)}}.getOrDefault(false)
+            posting=false
+            if(ok){if(kind==MessageKind.TEXT){text="";reply=null};if(draft!=null)media=null;error=null;ChatRuntime.bump();ChatRuntime.schedule(ctx)}
+            else notifyError("Habar saklanmady: çäk ýa-da ygtyýar.")
         }
     }
     DisposableEffect(lifecycle){
@@ -138,21 +163,21 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,onBack:()->Unit={},onSetting
         if(!resumed)return@LaunchedEffect
         while(true){now=System.currentTimeMillis();delay(30_000)}
     }
-    LaunchedEffect(resumed,rev){
+    LaunchedEffect(resumed,rev,network.revision){
         if(!resumed)return@LaunchedEffect
         uid=cloud.currentUid
         val cached=withContext(Dispatchers.IO){ChatRuntime.cachedLink(ctx)}
         if(link==null||cached?.generation!=link?.generation)link=cached
         if(cached==null&&uid!=null&&cloud.configured){
-            try{link=ChatRuntime.verify(ctx);ChatRuntime.startPeriodicIfPaired(ctx);if(link!=null)ChatRuntime.schedule(ctx)}
-            catch(_:Exception){error=tr(ru,"Baglanyşyk ýok, soň gaýtadan synanyşyň.","Связь недоступна, повторите позже.")}
+            try{link=ChatRuntime.verify(ctx);withContext(Dispatchers.IO){ChatRuntime.startPeriodicIfPaired(ctx)};if(link!=null)ChatRuntime.schedule(ctx)}
+            catch(_:Exception){error="Baglanyşyk ýok, soň gaýtadan synanyşyň."}
         }
     }
     LaunchedEffect(link,resumed,network.revision){
         feedOnline=false;presence=null
         val pair=link?:return@LaunchedEffect
         if(!resumed)return@LaunchedEffect
-        ChatRuntime.startPeriodicIfPaired(ctx)
+        withContext(Dispatchers.IO){ChatRuntime.startPeriodicIfPaired(ctx)}
         launch{
             cloud.observe(pair).collect{feed->
                 feedOnline=!feed.fromCache&&feed.error==null
@@ -178,7 +203,7 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,onBack:()->Unit={},onSetting
         ChatRuntime.visibleGeneration=if(safe)link?.generation else null
         if(!safe){
             voice.cancel();recording=false;playback.stop();playing=false;image=null
-            showAttach=false;showLocation=false;reply=null;query="";search=false
+            showAttach=false;showLocation=false;selected=null;video=null
         }
     }
     // Only items actually rendered while this foreground conversation is safe are eligible for read.
@@ -195,30 +220,30 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,onBack:()->Unit={},onSetting
             }
     }
     val notifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
-        if(!granted)notifyError(tr(ru,"Bildiriş rugsady berilmedi.","Нет разрешения на уведомления."))
+        if(!granted)notifyError("Bildiriş rugsady berilmedi.")
     }
     val locationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){granted->
         if(granted[Manifest.permission.ACCESS_FINE_LOCATION]==true)
-            notifyError(tr(ru,"GPS rugsady berildi. Ýerleşişi gaýtadan saýlaň.","Геолокация разрешена. Выберите её ещё раз."))
-        else notifyError(tr(ru,"Takyk GPS rugsady ýok. Koordinaty el bilen giriziň.","Нет точного GPS. Введите координаты вручную."))
+            notifyError("GPS rugsady berildi. Ýerleşişi gaýtadan saýlaň.")
+        else notifyError("Takyk GPS rugsady ýok. Koordinaty el bilen giriziň.")
     }
     val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
-        if(!granted)notifyError(tr(ru,"Mikrofona rugsat gerek.","Нужно разрешение на микрофон."))
-        else notifyError(tr(ru,"Rugsat berildi. Ýazgyny başlaň.","Разрешение получено. Нажмите запись."))
+        if(!granted)notifyError("Mikrofona rugsat gerek.")
+        else notifyError("Rugsat berildi. Ýazgyny başlaň.")
     }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         val generation=link?.generation
         if(uri!=null&&generation!=null)scope.launch{
             try{val picked=withContext(Dispatchers.IO){ChatMedia.pick(ctx,uri)}
                 if(link?.generation==generation && withContext(Dispatchers.IO){!store.isRevoked(generation)})media=picked}
-            catch(_:Exception){notifyError(tr(ru,"Faýl görnüşi ýa-da ölçegi gabat gelenok (256 KB).","Тип или размер файла не подходит (256 КБ)."))}
+            catch(_:Exception){notifyError("Faýl görnüşi ýa-da ölçegi gabat gelenok (256 KB).")}
         }
     }
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
         val file=chosenFile;chosenFile=null
         if(uri!=null&&file!=null)scope.launch{
             try{withContext(Dispatchers.IO){ctx.contentResolver.openOutputStream(uri)?.use{it.write(file.bytes?:error("Missing file"))}?:error("No file")}}
-            catch(_:Exception){notifyError(tr(ru,"Faýl saklanmady.","Файл не сохранён."))}
+            catch(_:Exception){notifyError("Faýl saklanmady.")}
         }
     }
     fun open(m:LocalMessage){
@@ -227,7 +252,7 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,onBack:()->Unit={},onSetting
         scope.launch{
             val full=withContext(Dispatchers.IO){store.attachment(pair.generation,m.id)}?:return@launch
             val bytes=full.bytes?:return@launch
-            if(!safeNow||!ChatLimits.validMedia(full.mime,bytes)){notifyError(tr(ru,"Faýl açylmady.","Файл не открыт."));return@launch}
+            if(!safeNow||link!=pair||!ChatLimits.validMedia(full.mime,bytes)){notifyError("Faýl açylmady.");return@launch}
             when(full.kind){
                 MessageKind.PHOTO-> image=withContext(Dispatchers.IO){
                     val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
@@ -239,96 +264,142 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,onBack:()->Unit={},onSetting
                         BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})?.asImageBitmap()
                     }
                 }
-                MessageKind.VOICE->{runCatching{playback.play(bytes){playing=false};playing=true}.onFailure{notifyError(tr(ru,"Ses açylmady.","Аудио не открыто."))}}
-                MessageKind.FILE->{chosenFile=full;save.launch(full.filename?:"attachment")}
+                MessageKind.VOICE->{runCatching{playback.play(bytes){playing=false};playing=true}.onFailure{notifyError("Ses açylmady.")}}
+                MessageKind.FILE->if(full.mime=="video/mp4"){
+                    runCatching{
+                        val f=withContext(Dispatchers.IO){ChatMedia.tempFile(ctx,".mp4").apply{writeBytes(bytes)}}
+                        if(safeNow&&link==pair)video=f else f.delete()
+                    }.onFailure{notifyError("Wideo açylmady")}
+                }else{chosenFile=full;save.launch(full.filename?:"resminama")}
                 else->Unit
             }
         }
     }
-    Column(modifier.fillMaxSize().background(Color(0xFF142430)),verticalArrangement=Arrangement.spacedBy(4.dp)){
-        Row(Modifier.fillMaxWidth().background(Color(0xFF22323C)).padding(horizontal=6.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
-            IconButton(onClick=onBack){Icon(Icons.Filled.ArrowBack,tr(ru,"Karta dolan","Назад к карте"))}
-            Box(Modifier.size(44.dp).background(Color(0xFF3D7465),RoundedCornerShape(50)),contentAlignment=Alignment.Center){
-                Text(if(driverMode)tr(ru,"E","В")else tr(ru,"S","В"),color=Color.White,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleLarge)
-            }
+    Column(modifier.fillMaxSize().imePadding().background(Brush.verticalGradient(listOf(Color(0xFF101D26),Color(0xFF0B1117)))),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        Row(Modifier.fillMaxWidth().background(Color(0xFF151F29)).padding(horizontal=6.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+            IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Filled.ArrowBack,"Karta dolan")}
+            val peer=if(driverMode)Person.OWNER else Person.DRIVER
+            if(link!=null)Avatar(peer)
             Column(Modifier.weight(1f).padding(start=9.dp)){
-                Text(if(driverMode)tr(ru,"Ulag eýesi","Владелец")else tr(ru,"Sürüji","Водитель"),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                Text(if(link==null)"Çat" else peer.label(ctx),maxLines=1,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                 val seen=presence?.takeIf{!it.fromCache&&it.error==null}?.lastSeenAtMillis
-                val online=feedOnline&&seen!=null&&now-seen in 0..180_000
-                Text(if(online)tr(ru,"Ulgamda","В сети")else if(seen!=null)tr(ru,"Soňky işjeňlik: ","Был(а): ")+stamp(seen)else tr(ru,"Ýagdaý tassyklanmady","Статус неизвестен"),color=if(online)mint else muted,style=MaterialTheme.typography.labelSmall)
+                val online=network.reading.validated&&feedOnline&&seen!=null&&maxOf(now,System.currentTimeMillis())-seen in 0..180_000
+                if(link!=null)Text(if(online)"Ulgamda"else if(seen!=null)"Soňky işjeňlik: "+stamp(seen)else "Ýagdaý tassyklanmady",color=if(online)mint else muted,style=MaterialTheme.typography.labelSmall)
             }
-            IconButton(onClick={search=!search;if(search)limit=ChatLimits.MAX_HISTORY else query=""},enabled=safe){Icon(Icons.Filled.Search,tr(ru,"Habar gözlegi","Поиск"))}
-            Box{
-                IconButton(onClick={menu=true}){Icon(Icons.Filled.MoreVert,tr(ru,"Çat menýusy","Меню"))}
+            IconButton(onClick=onSettings,modifier=Modifier.testTag("private_settings")){Icon(Icons.Default.Settings,"Sazlamalar")}
+            if(link!=null)IconButton(onClick={search=!search;if(search)limit=ChatLimits.MAX_HISTORY else query=""},enabled=safe){Icon(Icons.Filled.Search,"Habar gözlegi")}
+            if(cloud.configured)Box{
+                IconButton(onClick={menu=true}){Icon(Icons.Filled.MoreVert,"Çat menýusy")}
                 DropdownMenu(menu,{menu=false}){
-                    DropdownMenuItem(text={Text(tr(ru,"Sazlamalar","Настройки"))},onClick={menu=false;onSettings()})
-                    DropdownMenuItem(text={Text(tr(ru,"Täzele","Обновить"))},onClick={menu=false;scope.launch{
-                        try{link=ChatRuntime.verify(ctx);ChatRuntime.schedule(ctx);error=null}catch(_:Exception){notifyError(tr(ru,"Internet ýok.","Нет связи."))}
+
+                    DropdownMenuItem(text={Text("Täzele")},onClick={menu=false;scope.launch{
+                        try{link=ChatRuntime.verify(ctx);ChatRuntime.schedule(ctx);error=null}catch(_:Exception){notifyError("Internet ýok.")}
                     }})
-                    DropdownMenuItem(text={Text(tr(ru,"Öňki habarlar","Старые сообщения"))},enabled=safe,onClick={menu=false;limit=(limit+80).coerceAtMost(ChatLimits.MAX_HISTORY)})
-                    DropdownMenuItem(text={Text(tr(ru,"Ýerli taryhy arassala","Очистить локальную историю"))},enabled=safe,onClick={menu=false;showClear=true})
+                    DropdownMenuItem(text={Text("Öňki habarlar")},enabled=safe,onClick={menu=false;limit=(limit+80).coerceAtMost(ChatLimits.MAX_HISTORY)})
+                    DropdownMenuItem(text={Text("Ýerli taryhy arassala")},enabled=safe,onClick={menu=false;showClear=true})
                     if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(ctx,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
-                        DropdownMenuItem(text={Text(tr(ru,"Bildiriş rugsady","Разрешить уведомления"))},onClick={menu=false;notifications.launch(Manifest.permission.POST_NOTIFICATIONS)})
+                        DropdownMenuItem(text={Text("Bildiriş rugsady")},onClick={menu=false;notifications.launch(Manifest.permission.POST_NOTIFICATIONS)})
                 }
             }
         }
         if(!cloud.configured||uid==null||link==null){
-            Text(tr(ru,"Çat üçin Karta bölüminde eýe bilen sürüjini birleşdiriň. Firebase sazlamasy bolmasa elýeterli däl.",
-                "Сначала подключите водителя и владельца в GPS. Без настроенного Firebase чат недоступен."),color=gold)
-            error?.let{Text(it,color=gold)}
+            Column(Modifier.weight(1f).fillMaxWidth().padding(26.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                Box(Modifier.size(86.dp).background(Color(0xFF1A3938),CircleShape),contentAlignment=Alignment.Center){
+                    Icon(ImageVector.vectorResource(R.drawable.ic_chat),null,Modifier.size(40.dp),tint=mint)
+                }
+                Spacer(Modifier.height(20.dp))
+                Text("Şahsy söhbet",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                Text(if(!cloud.configured)"Bu wersiýada Firebase sazlanmady." else "Eýe bilen sürüjiniň enjamlaryny birikdiriň. Çat üçin GPS gerek däl.",
+                    textAlign=androidx.compose.ui.text.style.TextAlign.Center,color=muted)
+                Spacer(Modifier.height(18.dp))
+                FilledTonalButton(onClick=onSettings){Text("Enjam sazlamalary")}
+                error?.let{Text(it,color=gold)}
+            }
             return@Column
         }
-        if(driverMode) Text(tr(ru,"Ulag sürýän wagty telefony ulanmaň.","Не пользуйтесь телефоном за рулём."),
-            color=gold,style=MaterialTheme.typography.labelSmall)
+        if(driverMode) Text("Ulag sürýän wagty telefony ulanmaň.",
+            color=gold,modifier=Modifier.padding(horizontal=14.dp),style=MaterialTheme.typography.labelSmall)
         if(!safe) return@Column
         if(search)OutlinedTextField(query,{query=it.take(100)},modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp),singleLine=true,
-            placeholder={Text(tr(ru,"Habarlarda gözle…","Поиск сообщений…"))})
-        val visible=remember(messages,query){if(query.isBlank())messages else messages.filter{it.text.contains(query,true)||it.filename?.contains(query,true)==true}}
-        lazyMessageList(visible,uid,listState,ru,Modifier.weight(1f),::open){m->
-            reply=(m.text.ifBlank{m.filename?:tr(ru,"Goşundy","Вложение")}).take(180)
+            placeholder={Text("Habarlarda gözle…")})
+        val visible=remember(messages,query){if(query.isBlank())messages else messages.filter{it.content().contains(query,true)||it.filename?.contains(query,true)==true}}
+        lazyMessageList(visible,uid,listState,Modifier.weight(1f),::open){selected=it}
+        if(recording) {
+            val bars=remember(peaks){readVoiceCaption(voiceCaption(peaks.takeLast(32),1))?.second}
+            if(bars!=null)Wave(bars)
         }
-        if(playing)OutlinedButton(onClick={playback.stop();playing=false}){Text(tr(ru,"Sesi duruz","Остановить звук"))}
+        if(playing)OutlinedButton(onClick={playback.stop();playing=false}){Text("Sesi duruz")}
         media?.let{draft->
             Row(Modifier.fillMaxWidth().background(panel,RoundedCornerShape(12.dp)).padding(8.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Text(draft.filename+" · "+draft.bytes.size/1024+" KB",Modifier.weight(1f),color=mint)
-                TextButton(onClick={media=null}){Text(tr(ru,"Ýatyr","Отмена"))}
-                Button(onClick={enqueue(draft.kind,draft=draft)}){Text(tr(ru,"Ugrat","Отправить"))}
+                TextButton(onClick={media=null}){Text("Ýatyr")}
+                Button(onClick={enqueue(draft.kind,draft=draft)}){Text("Ugrat")}
             }
         }
         error?.let{Text(it,color=gold,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(horizontal=10.dp))}
         reply?.let{quoted->Row(Modifier.fillMaxWidth().background(Color(0xFF254F42)).padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
-            Text(tr(ru,"Jogap: ","Ответ: ")+quoted,Modifier.weight(1f),maxLines=2,style=MaterialTheme.typography.bodySmall)
+            Text("Jogap: "+quoted,Modifier.weight(1f),maxLines=2,style=MaterialTheme.typography.bodySmall)
             TextButton(onClick={reply=null}){Text("×")}
         }}
         val body=if(reply==null)text.trim() else "↪ "+reply+"\n"+text.trim()
-        Row(Modifier.fillMaxWidth().background(Color(0xFF20313B)).padding(horizontal=6.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
-            FilledTonalIconButton(onClick={showAttach=true},modifier=Modifier.size(48.dp)){
-                Icon(ImageVector.vectorResource(R.drawable.ic_attach),tr(ru,"Paýlaş","Вложение"))
+        Row(Modifier.fillMaxWidth().background(Color(0xFF151F29)).padding(horizontal=6.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
+            if(!recording&&media==null)FilledTonalIconButton(onClick={showAttach=true},modifier=Modifier.size(48.dp)){
+                Icon(ImageVector.vectorResource(R.drawable.ic_attach),"Paýlaş")
             }
-            OutlinedTextField(text,{text=it.take(ChatLimits.MAX_TEXT)},modifier=Modifier.weight(1f),maxLines=3,
-                placeholder={Text(tr(ru,"Habar ýaz…","Сообщение"),maxLines=1)},shape=RoundedCornerShape(28.dp))
-            FilledTonalIconButton(onClick={
+            OutlinedTextField(text,{text=it.take(ChatLimits.MAX_TEXT)},enabled=!posting&&!recording,modifier=Modifier.weight(1f),maxLines=3,
+                placeholder={Text("Habar ýaz…",maxLines=1)},shape=RoundedCornerShape(28.dp))
+            if(media==null&&(recording||text.isBlank()))FilledTonalIconButton(onClick={
                 if(recording){media=voice.finish();recording=false}
                 else if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)mic.launch(Manifest.permission.RECORD_AUDIO)
                 else runCatching{voice.start{scope.launch{if(recording){media=voice.finish();recording=false}}};recording=true}
-                    .onFailure{notifyError(tr(ru,"Ses ýazylmady.","Запись не началась."))}
+                    .onFailure{notifyError("Ses ýazylmady.")}
             },modifier=Modifier.size(48.dp)){
-                Icon(ImageVector.vectorResource(if(recording)R.drawable.ic_stop_recording else R.drawable.ic_voice),if(recording)tr(ru,"Sesi duruz","Остановить запись")else tr(ru,"Ses ýaz","Записать голос"),tint=if(recording)gold else mint)
+                Icon(ImageVector.vectorResource(if(recording)R.drawable.ic_stop_recording else R.drawable.ic_voice),if(recording)"Sesi duruz"else "Ses ýaz",tint=if(recording)gold else mint)
             }
-            FilledIconButton(onClick={if(text.isNotBlank()&&ChatLimits.validText(body))enqueue(MessageKind.TEXT,body)},
+            if(!recording&&media==null&&text.isNotBlank())FilledIconButton(onClick={if(text.isNotBlank()&&ChatLimits.validText(body))enqueue(MessageKind.TEXT,body)},
                 enabled=text.isNotBlank()&&ChatLimits.validText(body),modifier=Modifier.size(48.dp)){
-                Icon(ImageVector.vectorResource(R.drawable.ic_send),tr(ru,"Habar ugrat","Отправить сообщение"))
+                Icon(ImageVector.vectorResource(R.drawable.ic_send),"Habar ugrat")
             }
         }
-        Text(tr(ru,"Faýl ≤256 KB · Fon bildirişleri gijigip biler.","Файл ≤256 КБ · фоновые уведомления могут задерживаться."),modifier=Modifier.padding(horizontal=8.dp),style=MaterialTheme.typography.labelSmall,color=muted)
+        if(!network.connected)Text("Tor ýok · habarlar nobatda saklanýar",Modifier.padding(horizontal=12.dp),style=MaterialTheme.typography.labelSmall,color=gold)
     }
-    if(showAttach&&safe)AlertDialog(onDismissRequest={showAttach=false},title={Text(tr(ru,"Paýlaş","Поделиться"))},
+    selected?.takeIf{safe}?.let{m->
+        var deleting by remember(m.id){mutableStateOf(false)}
+        AlertDialog(onDismissRequest={selected=null},title={Text(if(deleting)"Habary şu enjamdan pozmalymy?" else "Habar")},text={
+            if(deleting)Text("Beýleki enjamdaky we serwerdäki nusga saklanar.")
+            else Column{
+                Text(m.content(),maxLines=3,color=muted)
+                TextButton(onClick={reply=m.content().replace('\n',' ').take(180);selected=null}){Text("Jogap ber")}
+                TextButton(onClick={
+                    ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Habar",m.content()))
+                    selected=null
+                }){Text("Göçür")}
+                if(m.receipt!=Receipt.QUEUED)TextButton(onClick={deleting=true}){Text("Şu enjamdan poz",color=MaterialTheme.colorScheme.error)}
+            }
+        },confirmButton={TextButton(onClick={selected=null}){Text("Ýap")}},
+        dismissButton={if(deleting)TextButton(onClick={
+            selected=null
+            scope.launch{withContext(Dispatchers.IO){store.deleteLocal(m.generation,m.id)};ChatRuntime.bump()}
+        }){Text("Poz",color=MaterialTheme.colorScheme.error)}})
+    }
+    video?.let{file->
+        DisposableEffect(file){onDispose{file.delete()}}
+        AlertDialog(onDismissRequest={video=null},text={
+            AndroidView(factory={c->VideoView(c).apply{
+                setMediaController(MediaController(c))
+                setOnErrorListener{_,_,_->notifyError("Wideo açylmady");video=null;true}
+                setVideoPath(file.path);start()
+            }},modifier=Modifier.fillMaxWidth().heightIn(max=360.dp))
+        },confirmButton={TextButton(onClick={video=null}){Text("Ýap")}})
+    }
+    if(showAttach&&safe)AlertDialog(onDismissRequest={showAttach=false},title={Text("Paýlaş")},
         text={Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
-            OutlinedButton(onClick={showAttach=false;picker.launch(arrayOf("image/jpeg","image/png","application/pdf","text/plain"))},modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Surat / PDF / TXT","Фото / PDF / TXT"))}
-            OutlinedButton(onClick={showAttach=false;showLocation=true},modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Ýerleşýän ýer","Геолокация"))}
-            Text(tr(ru,"Wideo: mugt tarif üçin tassyklanmady.","Видео: не подтверждено для бесплатного тарифа."),color=muted,style=MaterialTheme.typography.bodySmall)
-        }},confirmButton={TextButton(onClick={showAttach=false}){Text(tr(ru,"Ýap","Закрыть"))}})
+            OutlinedButton(onClick={showAttach=false;picker.launch(arrayOf("image/jpeg","image/png","video/mp4","application/pdf","text/plain"))},modifier=Modifier.fillMaxWidth()){Text("Surat · MP4 · PDF · TXT")}
+            OutlinedButton(onClick={showAttach=false;showLocation=true},modifier=Modifier.fillMaxWidth()){Text("Ýerleşýän ýer")}
+            Text("Goşundy 256 KiB-den uly bolmaly däl.",color=muted,style=MaterialTheme.typography.bodySmall)
+        }},confirmButton={TextButton(onClick={showAttach=false}){Text("Ýap")}})
     if(showLocation&&safe){
         var lat by remember{mutableStateOf("")};var lon by remember{mutableStateOf("")}
         var requesting by remember{mutableStateOf(false)}
@@ -341,72 +412,86 @@ fun ChatPanel(ru:Boolean,modifier:Modifier=Modifier,onBack:()->Unit={},onSetting
                 requesting=false
             }
         }
-        AlertDialog(onDismissRequest={showLocation=false},title={Text(tr(ru,"Ýeri el bilen paýlaş","Отправить точку вручную"))},
+        AlertDialog(onDismissRequest={showLocation=false},title={Text("Ýeri el bilen paýlaş")},
             text={Column{
-                val sample=status.lastSample
-                if(driverMode&&status.sharing&&sample!=null&&sample.active&&now-sample.measuredAtMillis in 0..120_000&&ChatLimits.validCoordinate(sample.lat,sample.lon)){
-                    Button(onClick={lat=sample.lat.toString();lon=sample.lon.toString()}){Text(tr(ru,"Soňky GPS nokady","Последняя точка GPS"))}
-                }
                 OutlinedButton(onClick={
                     if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED){
                         fixError=false;requesting=true
                     }else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                 },enabled=!requesting,modifier=Modifier.fillMaxWidth()){
-                    Text(if(requesting)tr(ru,"GPS garaşylýar…","Ожидание GPS…")else tr(ru,"Häzirki ýerimi al","Получить мою геопозицию"))
+                    Text(if(requesting)"GPS garaşylýar…"else "Häzirki ýerimi al")
                 }
-                if(fixError)Text(tr(ru,"GPS nokady alynmady. El bilen girizip bilersiňiz.","Не получена GPS-точка. Можно ввести вручную."),color=gold)
-                OutlinedTextField(lat,{lat=it.take(24)},label={Text(tr(ru,"Giňlik","Широта"))})
-                OutlinedTextField(lon,{lon=it.take(24)},label={Text(tr(ru,"Uzynlyk","Долгота"))})
-                Text(tr(ru,"Diňe saýlan nokadyňyz iberiler.","Отправляется только выбранная точка."),color=muted)
+                if(fixError)Text("GPS nokady alynmady. El bilen girizip bilersiňiz.",color=gold)
+                OutlinedTextField(lat,{lat=it.take(24)},label={Text("Giňlik")})
+                OutlinedTextField(lon,{lon=it.take(24)},label={Text("Uzynlyk")})
+                Text("Diňe saýlan nokadyňyz iberiler.",color=muted)
             }},confirmButton={Button(onClick={enqueue(MessageKind.LOCATION,lat=lat.toDoubleOrNull(),lon=lon.toDoubleOrNull());showLocation=false},
-                enabled=ChatLimits.validCoordinate(lat.toDoubleOrNull(),lon.toDoubleOrNull())){Text(tr(ru,"Ugrat","Отправить"))}},
-            dismissButton={TextButton(onClick={showLocation=false}){Text(tr(ru,"Ýatyr","Отмена"))}})
+                enabled=ChatLimits.validCoordinate(lat.toDoubleOrNull(),lon.toDoubleOrNull())){Text("Ugrat")}},
+            dismissButton={TextButton(onClick={showLocation=false}){Text("Ýatyr")}})
     }
     image?.takeIf{safe}?.let{pic->
-        AlertDialog(onDismissRequest={image=null},text={Image(pic,tr(ru,"Surat","Фото"),Modifier.fillMaxWidth())},
-            confirmButton={TextButton(onClick={image=null}){Text(tr(ru,"Ýap","Закрыть"))}})
+        AlertDialog(onDismissRequest={image=null},text={Image(pic,"Surat",Modifier.fillMaxWidth())},
+            confirmButton={TextButton(onClick={image=null}){Text("Ýap")}})
     }
-    if(showClear&&safe)AlertDialog(onDismissRequest={showClear=false},title={Text(tr(ru,"Ýerli okalan taryhy aýyrmalymy?","Удалить прочитанную локальную историю?"))},
-        text={Text(tr(ru,"Iberilmedik habarlar saklanar. Bulutdaky habarlar täzeden görünip biler.","Неотправленные сообщения сохранятся. Облачные сообщения могут появиться снова."))},
+    if(showClear&&safe)AlertDialog(onDismissRequest={showClear=false},title={Text("Ýerli okalan taryhy aýyrmalymy?")},
+        text={Text("Nobatdaky habarlar saklanar. Serwerdäki nusgalar pozulmaz.")},
         confirmButton={Button(onClick={showClear=false;val pair=link;val me=uid;if(pair!=null&&me!=null)scope.launch{
             withContext(Dispatchers.IO){store.clearHistory(pair.generation,me)};ChatRuntime.bump()
-        }}){Text(tr(ru,"Aýyr","Удалить"))}},dismissButton={TextButton(onClick={showClear=false}){Text(tr(ru,"Ýatyr","Отмена"))}})
+        }}){Text("Aýyr")}},dismissButton={TextButton(onClick={showClear=false}){Text("Ýatyr")}})
 }
 
-@Composable private fun lazyMessageList(messages:List<LocalMessage>,uid:String?,state:androidx.compose.foundation.lazy.LazyListState,ru:Boolean,modifier:Modifier,open:(LocalMessage)->Unit,reply:(LocalMessage)->Unit){
-    LazyColumn(modifier.fillMaxWidth().background(Color(0xFF142430)).padding(horizontal=10.dp),
+@Composable private fun lazyMessageList(messages:List<LocalMessage>,uid:String?,state:androidx.compose.foundation.lazy.LazyListState,modifier:Modifier,open:(LocalMessage)->Unit,actions:(LocalMessage)->Unit){
+    LazyColumn(modifier.fillMaxWidth().padding(horizontal=10.dp),
         state=state,verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(vertical=12.dp)){
-        if(messages.isEmpty())item{Text(tr(ru,"Habar ýok","Сообщений нет"),color=muted,modifier=Modifier.padding(12.dp))}
+        if(messages.isEmpty())item{Text("Habar ýok",color=muted,modifier=Modifier.padding(12.dp))}
         items(messages,key={it.id}){m->
             val own=m.senderUid==uid
             Box(Modifier.fillMaxWidth(),contentAlignment=if(own)Alignment.CenterEnd else Alignment.CenterStart){
-                Column(Modifier.widthIn(min=90.dp,max=305.dp).background(if(own)Color(0xFF286251) else Color(0xFF2A3C4A),
+                Column(Modifier.widthIn(min=90.dp,max=305.dp).clickable{actions(m)}.background(if(own)Color(0xFF194E46) else Color(0xFF202F3C),
                     RoundedCornerShape(topStart=15.dp,topEnd=15.dp,bottomStart=if(own)15.dp else 3.dp,bottomEnd=if(own)3.dp else 15.dp)).padding(10.dp)){
                     when(m.kind){
                         MessageKind.TEXT,MessageKind.FREIGHT->{
                             if(m.kind==MessageKind.TEXT&&m.text.startsWith("↪ ")&&m.text.contains('\n')){
                                 Text(m.text.substringBefore('\n'),modifier=Modifier.fillMaxWidth().background(Color(0x22000000),RoundedCornerShape(6.dp)).padding(6.dp),style=MaterialTheme.typography.bodySmall,color=Color(0xFFC2E0D5))
-                                Spacer(Modifier.height(4.dp));Text(m.text.substringAfter('\n'),modifier=Modifier.clickable{reply(m)},style=MaterialTheme.typography.bodyLarge)
-                            }else Text(m.text,modifier=Modifier.clickable{reply(m)},style=MaterialTheme.typography.bodyLarge)
+                                Spacer(Modifier.height(4.dp));Text(m.text.substringAfter('\n'),modifier=Modifier.clickable{actions(m)},style=MaterialTheme.typography.bodyLarge)
+                            }else Text(m.text,modifier=Modifier.clickable{actions(m)},style=MaterialTheme.typography.bodyLarge)
                         }
-                        MessageKind.LOCATION->Text(tr(ru,"Ýerleşýän ýer: ","Геолокация: ")+m.lat+", "+m.lon,modifier=Modifier.clickable{reply(m)})
+                        MessageKind.LOCATION->Text("Ýerleşýän ýer: "+m.lat+", "+m.lon,modifier=Modifier.clickable{actions(m)})
                         MessageKind.PHOTO,MessageKind.FILE,MessageKind.VOICE->Row(Modifier.clickable{open(m)}.padding(3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
                             Box(Modifier.size(42.dp).background(Color(0xFF3D7665),RoundedCornerShape(50)),contentAlignment=Alignment.Center){
                                 if(m.kind==MessageKind.VOICE)Text("▶",color=Color.White)else Icon(ImageVector.vectorResource(R.drawable.ic_file_open),null,tint=Color.White)
                             }
                             Column{
-                                Text(when(m.kind){MessageKind.PHOTO->tr(ru,"Suraty gör","Фото");MessageKind.VOICE->tr(ru,"Sesli habar","Голосовое");else->m.filename?:tr(ru,"Faýl","Файл")},fontWeight=FontWeight.SemiBold)
-                                Text(if(m.kind==MessageKind.VOICE)m.durationMs?.let{(it/1000).toString()+" sek"}?:"—" else tr(ru,"Açmak üçin bas","Нажмите, чтобы открыть"),color=muted,style=MaterialTheme.typography.labelSmall)
+                                if(m.kind==MessageKind.VOICE)readVoiceCaption(m.text)?.let{Wave(it.second)}
+                                Text(when(m.kind){MessageKind.PHOTO->"Suraty gör";MessageKind.VOICE->"Sesli habar";else->if(m.mime=="video/mp4")"Wideo · MP4" else m.filename?:"Faýl"},fontWeight=FontWeight.SemiBold)
+                                Text(if(m.kind==MessageKind.VOICE)(m.durationMs?:readVoiceCaption(m.text)?.first)?.let{(it/1000).toString()+" sek"}?:"—" else "Açmak üçin bas",color=muted,style=MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
                     Row(Modifier.align(Alignment.End),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                        Text("↪",modifier=Modifier.clickable{reply(m)}.padding(horizontal=5.dp),color=muted,style=MaterialTheme.typography.labelMedium)
+                        Text("•••",modifier=Modifier.clickable{actions(m)}.padding(horizontal=8.dp,vertical=4.dp),color=muted,style=MaterialTheme.typography.labelMedium)
                         Text(stamp(m.serverAt?:m.createdAt),color=muted,style=MaterialTheme.typography.labelSmall)
-                        if(own)Text(when(m.receipt){Receipt.QUEUED->"◷";Receipt.SENT->"✓";Receipt.DELIVERED,Receipt.READ->"✓✓";Receipt.FAILED->"!"},color=if(m.receipt==Receipt.READ)mint else muted,style=MaterialTheme.typography.labelSmall)
+                        if(own)Text(when(m.receipt){Receipt.QUEUED->"◷";Receipt.SENT->"✓";Receipt.DELIVERED,Receipt.READ->"✓✓";Receipt.FAILED->"Iberilmedi"},modifier=Modifier.semantics{contentDescription=timeReceipt(m.receipt)},color=if(m.receipt==Receipt.READ)mint else muted,style=MaterialTheme.typography.labelSmall)
                     }
                 }
             }
+        }
+    }
+}
+
+private fun LocalMessage.content()=when(kind){
+    MessageKind.LOCATION->"$lat, $lon"
+    MessageKind.VOICE->"Sesli habar"
+    else->text.ifBlank{filename?:"Goşundy"}
+}
+
+@Composable private fun Wave(bars:List<Int>){
+    Canvas(Modifier.width(148.dp).height(28.dp).semantics{contentDescription="Ses tolkuny"}){
+        val step=size.width/bars.size.coerceAtLeast(1)
+        bars.forEachIndexed{i,value->
+            val x=step*(i+0.5f)
+            val h=size.height*(value+1)/38f
+            drawLine(mint,Offset(x,center.y-h),Offset(x,center.y+h),2.5.dp.toPx(),StrokeCap.Round)
         }
     }
 }

@@ -55,10 +55,10 @@ internal object ChatMedia {
             }finally{bitmap.recycle()}
             throw IllegalArgumentException("Compressed photo too large")
         }
-        require(mime in setOf("application/pdf","text/plain"))
+        require(mime in setOf("application/pdf","text/plain","video/mp4"))
         val data=cr.openInputStream(uri)?.use{bounded(it,ChatLimits.MAX_MEDIA)}?:error("No file")
         require(ChatLimits.validMedia(mime,data))
-        val ext=if(mime=="application/pdf")".pdf" else ".txt"
+        val ext=if(mime=="video/mp4")".mp4" else if(mime=="application/pdf")".pdf" else ".txt"
         return MediaDraft(MessageKind.FILE,ChatLimits.safeName(name.substringBeforeLast('.')).take(92)+ext,mime,data)
     }
     fun tempFile(context:Context,suffix:String):File{
@@ -87,6 +87,7 @@ internal class VoiceSession(private val context:Context) {
             r.prepare();r.start();started=android.os.SystemClock.elapsedRealtime()
         }catch(e:Exception){cancel();throw e}
     }
+    fun peak():Int?=runCatching{recorder?.maxAmplitude}.getOrNull()
     fun finish():MediaDraft? {
         val r=recorder?:return null
         val f=file?:return null

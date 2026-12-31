@@ -32,7 +32,7 @@ internal object ChatLimits {
     const val MAX_LOCAL_BYTES=64L*1024*1024
     const val MAX_NAME=100
     const val MAX_VOICE_MS=60_000L
-    val mimeTypes=setOf("image/jpeg","image/png","audio/mp4","application/pdf","text/plain")
+    val mimeTypes=setOf("image/jpeg","image/png","video/mp4","audio/mp4","application/pdf","text/plain")
     fun safeName(s:String)=s.substringAfterLast('/').substringAfterLast('\\').replace(Regex("[^A-Za-z0-9._ -]"),"_")
         .replace(Regex("[.]{2,}"),"_").trim().trimStart('.',' ').take(MAX_NAME).ifBlank{"attachment"}
     fun validCoordinate(lat:Double?,lon:Double?)=lat!=null&&lon!=null&&lat.isFinite()&&lon.isFinite()&&lat in -90.0..90.0&&lon in -180.0..180.0
@@ -43,7 +43,7 @@ internal object ChatLimits {
         return when(mime){
             "image/jpeg"->starts(0xff,0xd8,0xff)
             "image/png"->starts(137,80,78,71,13,10,26,10)
-            "audio/mp4"->data.size>12&&data.copyOfRange(4,8).contentEquals("ftyp".toByteArray())
+            "video/mp4","audio/mp4"->data.size>12&&data.copyOfRange(4,8).contentEquals("ftyp".toByteArray())
             "application/pdf"->starts(37,80,68,70,45)
             "text/plain"->runCatching{
                 val d=Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data)).toString()
@@ -59,7 +59,7 @@ internal object ChatLimits {
             MessageKind.LOCATION->validCoordinate(m.lat,m.lon)&&m.bytes==null&&m.text.length<=MAX_TEXT
             MessageKind.PHOTO->m.mime in setOf("image/jpeg","image/png")&&validMedia(m.mime,m.bytes)&&m.filename!=null
             MessageKind.VOICE->m.mime=="audio/mp4"&&validMedia(m.mime,m.bytes)&&m.durationMs!=null&&m.durationMs in 1..MAX_VOICE_MS&&m.filename!=null
-            MessageKind.FILE->m.mime in setOf("application/pdf","text/plain")&&validMedia(m.mime,m.bytes)&&m.filename!=null
+            MessageKind.FILE->m.mime in setOf("application/pdf","text/plain","video/mp4")&&validMedia(m.mime,m.bytes)&&m.filename!=null
         }
     }
     /** Bytes from another authenticated device may be malformed; persist without executing,
@@ -100,4 +100,19 @@ internal fun ChatMessage.toLocal(generation:String,ownUid:String):LocalMessage {
         null,clientCreatedAtMillis,sentAtMillis,
         when {readAtMillis!=null->Receipt.READ;deliveredAtMillis!=null->Receipt.DELIVERED;sentAtMillis!=null->Receipt.SENT;else->Receipt.QUEUED},
         deliveredAck=senderUid==ownUid||deliveredAtMillis!=null,readAck=senderUid==ownUid||readAtMillis!=null)
+}
+
+// Compact measured peaks in the existing optional attachment caption.
+internal fun voiceCaption(peaks:List<Int>, duration:Long):String {
+    if(peaks.isEmpty())return ""
+    val bars=peaks.chunked((peaks.size+31)/32).joinToString("") {
+        (kotlin.math.sqrt(it.max().coerceIn(0,32767)/32767.0)*15).toInt().toString(16)
+    }
+    return "DAF1:$duration:$bars"
+}
+internal fun readVoiceCaption(text:String):Pair<Long,List<Int>>?{
+    if(!text.matches(Regex("DAF1:[0-9]{1,5}:[0-9a-f]{1,32}")))return null
+    val duration=text.substringAfter(':').substringBefore(':').toLong()
+    if(duration !in 1..ChatLimits.MAX_VOICE_MS)return null
+    return duration to text.substringAfterLast(':').map{it.digitToInt(16)}
 }

@@ -10,14 +10,18 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.*
+import tm.dafcargo.asia.gps.map.course
+import tm.dafcargo.asia.gps.map.freshFix
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import tm.dafcargo.asia.R
@@ -111,7 +115,7 @@ private val panel=Color(0xFF181E22)
 private val edge=Color(0xFF2C363C)
 
 @Composable private fun CardBox(tone:Color=panel,content:@Composable ColumnScope.()->Unit){
-    Column(Modifier.fillMaxWidth().background(tone,RoundedCornerShape(16.dp)).border(1.dp,edge,RoundedCornerShape(16.dp)).padding(12.dp),
+    Column(Modifier.fillMaxWidth().background(tone,RoundedCornerShape(16.dp)).padding(12.dp),
         verticalArrangement=Arrangement.spacedBy(8.dp),content=content)
 }
 @Composable private fun Head(text:String){Text(text,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}
@@ -126,21 +130,20 @@ private val edge=Color(0xFF2C363C)
         Text(text,color=tint,style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold)
     }
 }
-private fun tr(ru:Boolean,tk:String,rus:String)=if(ru)rus else tk
 private fun stamp(ms:Long?):String=if(ms==null||ms<=0)"—" else
     runCatching{Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))}.getOrDefault("—")
 private fun number(v:Double?,digits:Int=1):String=v?.takeIf{it.isFinite()}?.let{String.format(Locale.ROOT,"%.${digits}f",it)}?:"—"
-private fun elapsed(ms:Long?,now:Long,ru:Boolean):String {
+private fun elapsed(ms:Long?,now:Long):String {
     if(ms==null||ms<=0||ms>now)return "—"
     val secs=(now-ms)/1000
-    return if(secs<60)"$secs "+tr(ru,"sek","сек") else if(secs<3600)"${secs/60} "+tr(ru,"min","мин")
-    else "${secs/3600} "+tr(ru,"sag","ч")+" ${secs%3600/60} "+tr(ru,"min","мин")
+    return if(secs<60)"$secs "+"sek" else if(secs<3600)"${secs/60} "+"min"
+    else "${secs/3600} "+"sag"+" ${secs%3600/60} "+"min"
 }
 private fun copy(context:Context,label:String,value:String){context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label,value))}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier,onChat:()->Unit={},onSettings:()->Unit={},initialControls:Boolean=false,onExpand:(Boolean)->Unit={},truckName:String="DAF",registration:String=""){
+fun GpsPanel(modifier:Modifier=Modifier,onChat:()->Unit={},onSettings:()->Unit={},initialControls:Boolean=false,onExpand:(Boolean)->Unit={},truckName:String="DAF",registration:String=""){
     val context=LocalContext.current
     val app=context.applicationContext as CargoApplication
     val cloud=app.gpsCloud
@@ -194,7 +197,7 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier,onChat:()->Unit={},onSettings
         }
     }
     val startPerms=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){_ ->
-        error=tr(ru,"Rugsatlary barla, soň «Sapara başla» düwmesine bas.","Проверьте разрешения, затем нажмите «Начать рейс».")
+        error="Rugsatlary barla, soň «Sapara başla» düwmesine bas."
     }
     // Owner listener only while this panel is composed, and only for the owner's own UID.
     LaunchedEffect(ownerMode,ownerUid){ownerGps=null}
@@ -203,13 +206,11 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier,onChat:()->Unit={},onSettings
         if(foreground&&ownerMode&&ownerUid.isNotBlank()&&cloud.configured){
             runCatching{cloud.signIn()}.onSuccess{uid->
                 if(uid==ownerUid)cloud.observe(uid).collect { ownerGps=it }
-                else{ownerUid="";store.ownerUid("");error=tr(ru,"Eýe enjamy täzeden sazlanmaly.","Нужно заново настроить устройство владельца.")}
-            }.onFailure{if(it is kotlinx.coroutines.CancellationException)throw it;error=tr(ru,"Firebase elýeterli däl.","Firebase недоступен.")}
+                else{ownerUid="";store.ownerUid("");error="Eýe enjamy täzeden sazlanmaly."}
+            }.onFailure{if(it is kotlinx.coroutines.CancellationException)throw it;error="Firebase elýeterli däl."}
         }
     }
-    LaunchedEffect(ownerMode,foreground){
-        if(foreground)while(true){now=System.currentTimeMillis();delay(15_000)}
-    }
+
     // Verify a remembered driver pairing against server when online; misses due to connection
     // are not treated as verified rejection. Backend denies stale or revoked generations.
     LaunchedEffect(ownerMode,binding,cloud.configured,network.revision,foreground){
@@ -231,7 +232,7 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier,onChat:()->Unit={},onSettings
         if(busy)return
         busy=true;error=null
         scope.launch{
-            try{action()}catch(e:Exception){if(e is kotlinx.coroutines.CancellationException)throw e;error=tr(ru,"Baglanyşyk ýa-da ygtyýar tassyklanmady. Interneti we Firebase sazlamasyny barla.","Связь или разрешение не подтверждены. Проверьте интернет и настройки Firebase.")}
+            try{action()}catch(e:Exception){if(e is kotlinx.coroutines.CancellationException)throw e;error="Baglanyşyk ýa-da ygtyýar tassyklanmady. Interneti we Firebase sazlamasyny barla."}
             finally{busy=false}
         }
     }
@@ -244,79 +245,130 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier,onChat:()->Unit={},onSettings
     val mapDistance=if(ownerMode)ownerSample?.distanceMeters else localSample?.distanceMeters
     val mapSpeed=if(ownerMode)ownerSample?.speedKmh else localSample?.speedKmh
     val mapActive=if(ownerMode)ownerSample?.active==true else status.sharing
-    val mapFresh=mapActive&&mapTime!=null&&now-mapTime in 0..(if(mapStop!=null)420_000L else 120_000L)&&
-        (if(ownerMode)ownerGps?.fromCache==false&&ownerGps?.error==null&&network.reading.validated else status.gpsAvailable)
+    val trusted=if(ownerMode)ownerGps?.fromCache==false && ownerGps?.pairFromCache==false &&
+        ownerGps?.error==null && network.reading.validated else status.gpsAvailable
+    LaunchedEffect(foreground,mapTime,mapStop,trusted){
+        if(foreground)while(true){
+            now=System.currentTimeMillis()
+            val expiry=(mapTime?:0L)+(if(mapStop!=null)420_001 else 120_001)
+            delay((expiry-now).takeIf{it>0}?.coerceAtMost(15_000L)?:15_000L)
+        }
+    }
+    val mapFresh=freshFix(mapActive,trusted,mapTime,mapStop!=null,maxOf(now,System.currentTimeMillis()))
     val validMap=mapLat!=null&&mapLon!=null&&mapLat.isFinite()&&mapLon.isFinite()&&mapLat in -85.05112878..85.05112878&&mapLon in -180.0..180.0&&
-        (!ownerMode||(historyPair!=null&&ownerSample?.generation==historyPair.generation&&historyPair.ownerUid==ownerUid))
-    LaunchedEffect(validMap,showControl){if(!validMap||showControl)fullMap=false}
+        (!ownerMode||(historyPair!=null&&ownerSample?.generation==historyPair.generation&&historyPair.ownerUid==ownerUid&&ownerSample.driverUid==historyPair.driverUid&&ownerSample.ownerUid==ownerUid&&historyPair.driverUid.isNotBlank()))
+    LaunchedEffect(validMap,showControl){if(showControl)fullMap=false}
     val authorizedObserved=if(ownerMode&&historyPair?.generation!=null&&historyPair.generation==observedGeneration)observed else emptyList()
     val trackJson=remember(authorizedObserved,ownerSample?.tripId,ownerMode){if(ownerMode)observedRouteJson(authorizedObserved.filter{it.trip==ownerSample?.tripId})else observedRouteJson(emptyList())}
-    if(validMap&&!showControl){
-        Column(modifier.fillMaxSize().background(Color(0xFF11181B))){
-            if(!fullMap)Row(Modifier.fillMaxWidth().background(Color(0xFF203035)).padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Box(Modifier.size(40.dp).background(Color(0xFF2B463A),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){Icon(ImageVector.vectorResource(R.drawable.ic_truck),null,tint=mint)}
-                Column(Modifier.weight(1f)){Text(truckName,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text(if(ownerMode)tr(ru,"Ulagyň ýerleşýän ýeri","Местоположение машины")else tr(ru,"Iş sapary","Рабочий рейс"),color=muted,style=MaterialTheme.typography.labelSmall)}
-                TextButton(onClick={showControl=true}){Text(if(ownerMode)tr(ru,"Eýe","Владелец")else tr(ru,"Sürüji","Водитель"))}
-                IconButton(onClick=onSettings,modifier=Modifier.testTag("private_settings")){Icon(Icons.Filled.Settings,tr(ru,"Sazlamalar","Настройки"))}
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()){
-                key(network.revision){OwnerLocationMap(mapLat!!,mapLon!!,Modifier.fillMaxSize(),russian=ru,routeJson=trackJson,large=true,onExpand={fullMap=!fullMap})}
-                Box(Modifier.align(Alignment.TopStart).padding(start=10.dp,top=65.dp)){
-                    Pill(if(!mapActive)tr(ru,"GPS ÖÇÜK","GPS ВЫКЛ")else if(!mapFresh)tr(ru,"SOŇKY BELLI NOKAT","ПОСЛЕДНЯЯ ТОЧКА")else tr(ru,"GPS AÇYK","GPS ВКЛ"),if(mapFresh)mint else gold)
+    androidx.activity.compose.BackHandler(showControl){showControl=false}
+    if(!showControl){
+        val point=if(!validMap)null else if(ownerMode)ownerSample?.let{
+            ObservedPoint(it.tripId,it.seq,it.measuredAtMillis,mapLat!!,mapLon!!,it.distanceMeters,mapStop)
+        } else localSample?.let{ObservedPoint(it.tripId,it.seq,it.measuredAtMillis,mapLat!!,mapLon!!,it.distanceMeters,mapStop)}
+        var previous by remember(ownerMode,point?.trip,historyPair?.generation){mutableStateOf<ObservedPoint?>(null)}
+        var direction by remember(ownerMode,point?.trip,historyPair?.generation){mutableStateOf<Double?>(null)}
+        LaunchedEffect(point,authorizedObserved.firstOrNull()){
+            val prior=if(ownerMode)authorizedObserved.firstOrNull{it.trip==point?.trip&&it.seq<point.seq} else previous
+            if(point!=previous || ownerMode) direction=course(prior,point)
+            previous=point
+        }
+        var sheet by rememberSaveable{mutableStateOf(false)}
+        val label=when{
+            !validMap && status.sharing && !ownerMode->"GPS garaşylýar"
+            !validMap->"GPS maglumaty ýok"
+            !mapActive->"GPS öçük · soňky nokat"
+            !mapFresh->"Soňky belli nokat"
+            mapStop!=null->"Duralga"
+            (mapSpeed?:0.0)>0->"Hereketde"
+            else->"GPS açyk"
+        }
+        val accent=if(mapFresh&&validMap)mint else gold
+        Box(modifier.fillMaxSize().background(Color(0xFF101921))){
+            Column(Modifier.fillMaxSize()){
+                Box(Modifier.weight(1f)){
+                    key(network.revision,ownerMode,historyPair?.generation){
+                        OwnerLocationMap(point?.lat,point?.lon,Modifier.fillMaxSize(),
+                            course=direction.takeIf{mapFresh},routeJson=if(validMap)trackJson else observedRouteJson(emptyList()),
+                            large=true,expanded=fullMap,onExpand={fullMap=!fullMap})
+                    }
+                    if(!fullMap)FilledTonalIconButton(onClick=onSettings,modifier=Modifier.align(Alignment.TopEnd).padding(10.dp).testTag("private_settings")){
+                        Icon(Icons.Default.Settings,"Sazlamalar")
+                    }
+                    if(fullMap)Surface(Modifier.align(Alignment.BottomCenter).padding(bottom=52.dp),shape=CircleShape,color=panel){
+                        Text(label,Modifier.padding(horizontal=14.dp,vertical=8.dp),color=accent,style=MaterialTheme.typography.labelLarge)
+                    }
                 }
-            }
-            if(!fullMap)Column(Modifier.fillMaxWidth().background(Color(0xFF1C292E),RoundedCornerShape(topStart=23.dp,topEnd=23.dp)).padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                    Column(Modifier.weight(1f)){Text(truckName,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge);Text(registration.ifBlank{tr(ru,"Şahsy ulag","Личная машина")},color=muted,style=MaterialTheme.typography.labelSmall)}
-                    Pill(if(!mapActive)tr(ru,"GPS ÖÇÜK","GPS ВЫКЛ")else if(!mapFresh)tr(ru,"KÖNE MAGLUMAT","УСТАРЕЛО")else if(mapStop!=null)tr(ru,"Duralga","Стоянка")else if(mapSpeed!=null&&mapSpeed>0)tr(ru,"Hereketde","В движении")else tr(ru,"Ýagdaý näbelli","Состояние неизвестно"),if(mapFresh)mint else gold)
+                if(!fullMap)Surface(onClick={sheet=true},modifier=Modifier.fillMaxWidth().testTag("vehicle_sheet"),color=Color(0xFF15212A),
+                    shape=RoundedCornerShape(topStart=26.dp,topEnd=26.dp)){
+                    Column(Modifier.padding(horizontal=18.dp,vertical=10.dp)){
+                        Box(Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(4.dp).background(muted.copy(alpha=.5f),CircleShape))
+                        Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            Box(Modifier.size(48.dp).background(Color(0xFF21413F),RoundedCornerShape(16.dp)),contentAlignment=Alignment.Center){
+                                Icon(ImageVector.vectorResource(R.drawable.ic_truck),null,tint=mint)
+                            }
+                            Column(Modifier.weight(1f)){
+                                Text(truckName,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,maxLines=1)
+                                Text(label,color=accent,style=MaterialTheme.typography.bodySmall)
+                            }
+                            if(validMap&&mapFresh&&mapSpeed!=null) Text(number(mapSpeed,0)+" km/sag",color=mint,fontWeight=FontWeight.Bold)
+                            IconButton(onClick={showControl=true},modifier=Modifier.testTag("gps_controls")){
+                                Icon(Icons.Default.Person,"Eýe we sürüji")
+                            }
+                        }
+                    }
                 }
-                HorizontalDivider(color=edge)
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                    Column(Modifier.weight(1f)){Text(tr(ru,"Tizlik","Скорость"),color=muted,style=MaterialTheme.typography.labelSmall);Text(if(mapFresh)number(mapSpeed,0)else "—",fontWeight=FontWeight.Bold,style=MaterialTheme.typography.headlineMedium,color=mint);Text("km/h",color=muted,style=MaterialTheme.typography.labelSmall)}
-                    Column(Modifier.weight(1f)){Text(tr(ru,"Geçilen ýol","Пробег"),color=muted,style=MaterialTheme.typography.labelSmall);Text(mapDistance?.let{number(it/1000.0,1)}?:"—",fontWeight=FontWeight.Bold,style=MaterialTheme.typography.headlineMedium);Text("km",color=muted,style=MaterialTheme.typography.labelSmall)}
-                    Column(Modifier.weight(1f)){Text(tr(ru,"Duralga","Стоянка"),color=muted,style=MaterialTheme.typography.labelSmall);Text(elapsed(mapStop,mapTime?:now,ru),fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)}
-                }
-                Text(tr(ru,"Soňky GPS: ","Последний GPS: ")+stamp(mapTime),color=muted,style=MaterialTheme.typography.bodySmall)
-                if(!mapFresh)Text(tr(ru,"Soňky belli nokat; häzirki tizlik görkezilmeýär.","Последняя точка; текущая скорость неизвестна."),color=gold,style=MaterialTheme.typography.labelSmall)
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    OutlinedButton(onClick={if(ownerMode)showHistory=true else showControl=true},modifier=Modifier.weight(1f)){Text(if(ownerMode)tr(ru,"Ýol taryhy","История")else tr(ru,"Sapary sazla","Рейс"))}
-                    Button(onClick=onChat,modifier=Modifier.weight(1f)){Text(tr(ru,"Çat aç","Открыть чат"))}
-                }
-                if(!ownerMode){Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    OutlinedButton(onClick={tracker.pause();consent=false},modifier=Modifier.weight(1f)){Text(tr(ru,"GPS öçür","Выключить GPS"))}
-                    OutlinedButton(onClick={tracker.finish();consent=false},modifier=Modifier.weight(1f)){Text(tr(ru,"Sapar gutar","Завершить рейс"))}
-                }}
             }
         }
-        if(showHistory&&ownerMode)AlertDialog(onDismissRequest={showHistory=false},title={Text(tr(ru,"Ýol taryhy","История пути"))},text={
+        if(sheet)ModalBottomSheet(onDismissRequest={sheet=false},containerColor=panel){
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+                Head(truckName)
+                if(registration.isNotEmpty())Text(registration,color=muted)
+                Pill(label,accent)
+                if(validMap){
+                    LabelValue("Tizlik",if(mapFresh&&mapSpeed!=null)number(mapSpeed,0)+" km/sag" else "—",mint)
+                    LabelValue("Geçilen ýol",mapDistance?.let{number(it/1000.0)+" km"}?:"—")
+                    LabelValue("Duralga",elapsed(mapStop,mapTime?:now))
+                    LabelValue("Soňky GPS",stamp(mapTime))
+                    if(!mapFresh) Text("Bu nokat häzirki ýerleşişi tassyklamaýar.",color=gold)
+                } else if(!cloud.configured)Text("Firebase sazlanmady. Ýerleşiş ýygnalmaýar.",color=gold)
+                Button(onClick={sheet=false;showControl=true},modifier=Modifier.fillMaxWidth()){Text("Enjamlar we sapar")}
+                if(ownerMode&&authorizedObserved.isNotEmpty())TextButton(onClick={sheet=false;showHistory=true}){Text("Ýol taryhy")}
+                if(!ownerMode&&status.sharing)Row{
+                    TextButton(onClick={tracker.pause();consent=false;sheet=false}){Text("GPS-i öçür")}
+                    TextButton(onClick={tracker.finish();consent=false;sheet=false}){Text("Sapary tamamla")}
+                }
+                TextButton(onClick=onChat){Text("Çaty aç")}
+            }
+        }
+        if(showHistory&&ownerMode)AlertDialog(onDismissRequest={showHistory=false},title={Text("Ýol taryhy")},text={
             LazyColumn(Modifier.heightIn(max=360.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                item{Text(tr(ru,"Diňe eýe enjamynda tassyklanyp görülen nokatlar. Ýitiren aralyklar döredilmeýär.","Только подтверждённые точки, полученные владельцем. Пропуски не восстанавливаются."),color=muted,style=MaterialTheme.typography.bodySmall)}
+                item{Text("Diňe eýe enjamynda tassyklanyp görülen nokatlar. Ýitiren aralyklar döredilmeýär.",color=muted,style=MaterialTheme.typography.bodySmall)}
                 val groups=authorizedObserved.groupBy{it.trip}.values.sortedByDescending{it.maxOf{p->p.measured}}
-                if(groups.isEmpty())item{Text(tr(ru,"Tassyklanan taryh ýok","Нет подтверждённой истории"))}
+                if(groups.isEmpty())item{Text("Tassyklanan taryh ýok")}
                 groups.take(30).forEach{points->item{
                     val first=points.minBy{it.measured};val last=points.maxBy{it.measured}
                     Text(stamp(first.measured)+" – "+stamp(last.measured),fontWeight=FontWeight.Bold)
-                    Text(tr(ru,"Nokatlar: ","Точек: ")+points.size+" · "+number(last.distance/1000.0,1)+" km",color=muted)
+                    Text("Nokatlar: "+points.size+" · "+number(last.distance/1000.0,1)+" km",color=muted)
                 }}
             }
-        },confirmButton={TextButton(onClick={showHistory=false}){Text(tr(ru,"Ýap","Закрыть"))}})
+        },confirmButton={TextButton(onClick={showHistory=false}){Text("Ýap")}})
         return
     }
     LazyColumn(modifier.fillMaxSize(),contentPadding=PaddingValues(horizontal=14.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
         item{
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                if(validMap&&showControl)IconButton(onClick={showControl=false}){Icon(Icons.Filled.ArrowBack,tr(ru,"Karta dolan","На карту"))}
-                Column(Modifier.weight(1f)){Text("DAF",fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge);Text(tr(ru,"Şahsy ulag","Личная машина"),color=muted,style=MaterialTheme.typography.labelSmall)}
-                IconButton(onClick=onSettings,modifier=Modifier.testTag("private_settings")){Icon(Icons.Filled.Settings,tr(ru,"Sazlamalar","Настройки"))}
+                IconButton(onClick={showControl=false}){Icon(Icons.AutoMirrored.Filled.ArrowBack,"Karta dolan")}
+                Column(Modifier.weight(1f)){Text(truckName,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge);Text("Şahsy ulag",color=muted,style=MaterialTheme.typography.labelSmall)}
+                IconButton(onClick=onSettings,modifier=Modifier.testTag("private_settings")){Icon(Icons.Filled.Settings,"Sazlamalar")}
             }
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()){
-                SegmentedButton(modifier=Modifier.testTag("atlas_owner"),selected=ownerMode,onClick={if(!ownerMode&&!status.sharing&&!status.starting&&!busy){ownerMode=true;store.mode(true);error=null}},shape=SegmentedButtonDefaults.itemShape(0,2),enabled=ownerMode||(!status.sharing&&!status.starting&&!busy)){Text(tr(ru,"Eýe","Владелец"))}
-                SegmentedButton(modifier=Modifier.testTag("atlas_driver"),selected=!ownerMode,onClick={if(ownerMode&&!status.sharing&&!status.starting&&!busy){ownerMode=false;store.mode(false);error=null}},shape=SegmentedButtonDefaults.itemShape(1,2),enabled=!ownerMode||(!status.sharing&&!status.starting&&!busy)){Text(tr(ru,"Sürüji","Водитель"))}
+                SegmentedButton(modifier=Modifier.testTag("atlas_owner"),selected=ownerMode,onClick={if(!ownerMode&&!status.sharing&&!status.starting&&!busy){ownerMode=true;store.mode(true);error=null}},shape=SegmentedButtonDefaults.itemShape(0,2),enabled=ownerMode||(!status.sharing&&!status.starting&&!busy)){Text("Eýe")}
+                SegmentedButton(modifier=Modifier.testTag("atlas_driver"),selected=!ownerMode,onClick={if(ownerMode&&!status.sharing&&!status.starting&&!busy){ownerMode=false;store.mode(false);error=null}},shape=SegmentedButtonDefaults.itemShape(1,2),enabled=!ownerMode||(!status.sharing&&!status.starting&&!busy)){Text("Sürüji")}
             }
             Spacer(Modifier.height(6.dp))
-            Text(if(ownerMode)tr(ru,"Ulag gözegçiligi","Контроль машины") else tr(ru,"Iş sapary","Рабочий рейс"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-            if(!cloud.configured)Text(tr(ru,"GPS üçin kompaniýanyň Firebase Spark proýekti sazlanmady. Maglumat ýygnalmaýar.","Проект Firebase Spark компании не настроен. GPS не собирается."),color=gold)
-            else Text(tr(ru,"GPS diňe iş saparynda, sürüjiniň rugsady bilen.","GPS только в рабочем рейсе с согласия водителя."),color=muted,style=MaterialTheme.typography.bodySmall)
+            Text(if(ownerMode)"Ulag gözegçiligi" else "Iş sapary",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+            if(!cloud.configured)Text("GPS üçin kompaniýanyň Firebase Spark proýekti sazlanmady. Maglumat ýygnalmaýar.",color=gold)
+            else Text("GPS diňe iş saparynda, sürüjiniň rugsady bilen.",color=muted,style=MaterialTheme.typography.bodySmall)
         }
         error?.let{message->item{CardBox{Text(message,color=red)}}}
         if(cloud.configured&&ownerMode){
@@ -324,7 +376,7 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier,onChat:()->Unit={},onSettings
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Column(Modifier.weight(1f)){
                         Text(truckName,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)
-                        Text(registration.ifBlank{tr(ru,"Soňky GPS maglumatlary","Последние данные GPS")},color=muted,style=MaterialTheme.typography.bodySmall)
+                        Text(registration.ifBlank{"Soňky GPS maglumatlary"},color=muted,style=MaterialTheme.typography.bodySmall)
                     }
                 }
                 val state=ownerGps
@@ -332,85 +384,84 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier,onChat:()->Unit={},onSettings
                 if(sample==null){
                     Box(Modifier.fillMaxWidth().height(144.dp).background(Color(0xFF1D282B),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
                         Column(Modifier.padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                            Text(tr(ru,"GPS maglumaty ýok","Нет GPS-данных"),fontWeight=FontWeight.Bold)
-                            Text(tr(ru,"Bu ulagyň duran ýerini aňlatmaýar.","Это не означает, что машина стоит."),color=muted,style=MaterialTheme.typography.bodySmall)
+                            Text("GPS maglumaty ýok",fontWeight=FontWeight.Bold)
+                            Text("Bu ulagyň duran ýerini aňlatmaýar.",color=muted,style=MaterialTheme.typography.bodySmall)
                         }
                     }
                 }else{
-                    val ageLimit=if(sample.stoppedSinceMillis!=null)420_000 else 120_000
-                    val stale=!network.reading.validated||state?.fromCache==true||now-sample.measuredAtMillis>ageLimit||sample.measuredAtMillis>now+60_000
-                    Pill(if(!sample.active)tr(ru,"PAÝLAŞMA OFF","ПЕРЕДАЧА OFF") else if(stale)tr(ru,"KÖNE MAGLUMAT","УСТАРЕВШИЕ ДАННЫЕ") else tr(ru,"PAÝLAŞMA AÇYK","ПЕРЕДАЧА ВКЛЮЧЕНА"),if(stale)gold else if(sample.active)mint else muted)
-                    if(sample.active&&!stale&&sample.stoppedSinceMillis!=null)Text(tr(ru,"Ulag dur","Стоянка"),color=gold,style=MaterialTheme.typography.labelMedium)
-                    else if(sample.active&&!stale&&(sample.speedKmh?:0.0)>0.0)Text(tr(ru,"Hereketde","В движении"),color=mint,style=MaterialTheme.typography.labelMedium)
+                    val stale=!mapFresh||!validMap
+                    Pill(if(!sample.active)"PAÝLAŞMA ÖÇÜK" else if(stale)"KÖNE MAGLUMAT" else "PAÝLAŞMA AÇYK",if(stale)gold else if(sample.active)mint else muted)
+                    if(sample.active&&!stale&&sample.stoppedSinceMillis!=null)Text("Ulag dur",color=gold,style=MaterialTheme.typography.labelMedium)
+                    else if(sample.active&&!stale&&(sample.speedKmh?:0.0)>0.0)Text("Hereketde",color=mint,style=MaterialTheme.typography.labelMedium)
                     val lat=sample.lat;val lon=sample.lon
-                    if(lat!=null&&lon!=null&&lat.isFinite()&&lon.isFinite()&&lat in -90.0..90.0&&lon in -180.0..180.0){
-                        OutlinedButton(onClick={showControl=false},modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Kartany aç","Открыть карту"))}
-                        LabelValue(tr(ru,"Soňky koordinat","Последняя координата"),"${number(lat,5)}, ${number(lon,5)}")
+                    if(validMap&&lat!=null&&lon!=null&&lat.isFinite()&&lon.isFinite()&&lat in -90.0..90.0&&lon in -180.0..180.0){
+                        OutlinedButton(onClick={showControl=false},modifier=Modifier.fillMaxWidth()){Text("Kartany aç")}
+                        LabelValue("Soňky koordinat","${number(lat,5)}, ${number(lon,5)}")
                     }
                     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                         Column(Modifier.weight(1f).background(Color(0xFF11171A),RoundedCornerShape(12.dp)).padding(12.dp)){
-                            Text(tr(ru,"Tizlik","Скорость"),color=muted)
+                            Text("Tizlik",color=muted)
                             Text(if(stale||!sample.active)"—" else number(sample.speedKmh),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold,color=if(stale)gold else mint)
-                            Text("km/h",color=muted,style=MaterialTheme.typography.labelSmall)
+                            Text("km/sag",color=muted,style=MaterialTheme.typography.labelSmall)
                         }
                         Column(Modifier.weight(1f).background(Color(0xFF11171A),RoundedCornerShape(12.dp)).padding(12.dp)){
-                            Text(tr(ru,"Geçilen ýol","Пробег"),color=muted)
+                            Text("Geçilen ýol",color=muted)
                             Text(number(sample.distanceMeters/1000.0,2),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
                             Text("km",color=muted,style=MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Text(tr(ru,"Tizlik GPS ýa-da iki ölçegiň aralygyndan; ýol GPS boýunça çaklama.","Скорость GPS или оценка по двум точкам; пробег приблизительный."),color=muted,style=MaterialTheme.typography.labelSmall)
-                    LabelValue(tr(ru,"Duran wagty","Время стоянки"),elapsed(sample.stoppedSinceMillis,sample.measuredAtMillis,ru))
-                    LabelValue(tr(ru,"Soňky GPS","Последний GPS"),if(sample.lat==null) "—" else stamp(sample.measuredAtMillis))
-                    LabelValue(tr(ru,"Serwerde kabul edildi","Получено сервером"),stamp(sample.receivedAtMillis))
-                    LabelValue(tr(ru,"Takyklyk","Точность"),sample.accuracyMeters?.let{number(it)+" m"}?:"—")
-                    Text(tr(ru,"Öňki koordinat GPS öçürilende hem soňky maglumat hökmünde galyp biler. Kartanyň görünmegi internet çeşmesine bagly.","Последняя координата может оставаться после выключения GPS. Карта зависит от доступности сети."),color=muted,style=MaterialTheme.typography.bodySmall)
+                    Text("Tizlik GPS ýa-da iki ölçegiň aralygyndan; ýol GPS boýunça çaklama.",color=muted,style=MaterialTheme.typography.labelSmall)
+                    LabelValue("Duran wagty",elapsed(sample.stoppedSinceMillis,sample.measuredAtMillis))
+                    LabelValue("Soňky GPS",if(sample.lat==null) "—" else stamp(sample.measuredAtMillis))
+                    LabelValue("Serwerde kabul edildi",stamp(sample.receivedAtMillis))
+                    LabelValue("Takyklyk",sample.accuracyMeters?.let{number(it)+" m"}?:"—")
+                    Text("Öňki koordinat GPS öçürilende hem soňky maglumat hökmünde galyp biler. Kartanyň görünmegi internet çeşmesine bagly.",color=muted,style=MaterialTheme.typography.bodySmall)
                 }
-                if(state?.error!=null)Text(tr(ru,"Firebase baglanyşygy tassyklanmady.","Связь с Firebase не подтверждена."),color=gold)
+                if(state?.error!=null)Text("Firebase baglanyşygy tassyklanmady.",color=gold)
             }}
             item{CardBox{
-                Head(tr(ru,"Eýe enjamy","Устройство владельца"))
+                Head("Eýe enjamy")
                 if(ownerUid.isBlank()){
-                    Text(tr(ru,"Hasap ýa-da parol gerek däl. Firebase-de bu enjamyň ID-sini kompaniýa bir gezek tassyklamaly.","Без аккаунта и пароля. Компания один раз подтверждает ID устройства в Firebase."),color=muted)
-                    Button(onClick={operation{val uid=cloud.signIn();ownerUid=uid;store.ownerUid(uid);ChatRuntime.init(context)}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Eýe ID-sini taýýarla","Получить ID владельца"))}
+                    Text("Hasap ýa-da parol gerek däl. Firebase-de bu enjamyň ID-sini kompaniýa bir gezek tassyklamaly.",color=muted)
+                    Button(onClick={operation{val uid=cloud.signIn();ownerUid=uid;store.ownerUid(uid);ChatRuntime.init(context)}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Eýe ID-sini taýýarla")}
                 }else{
                     val pair=ownerGps?.pair
                     if(pair?.driverUid?.isNotBlank()==true){
-                        Pill(tr(ru,"SÜRÜJI BIRLEŞDIRILDI","ВОДИТЕЛЬ ПОДКЛЮЧЁН"),mint)
-                        TextButton(onClick={confirmRevoke=true}){Text(tr(ru,"Birleşmäni aýyr","Отозвать подключение"),color=red)}
-                    }else Text(tr(ru,"Sürüji heniz tassyklanmady.","Водитель пока не подтверждён."),color=gold)
+                        Pill("SÜRÜJI BIRLEŞDIRILDI",mint)
+                        TextButton(onClick={confirmRevoke=true}){Text("Birleşmäni aýyr",color=red)}
+                    }else Text("Sürüji heniz tassyklanmady.",color=gold)
                     val paired=pair?.driverUid?.isNotBlank()==true
                     if(paired)OutlinedButton(onClick={showPairDetails=!showPairDetails},modifier=Modifier.fillMaxWidth()){
-                        Text(tr(ru,"Birleşme sazlamalary","Настройки подключения"),Modifier.weight(1f));Text(if(showPairDetails)"−" else "+")
+                        Text("Birleşme sazlamalary",Modifier.weight(1f));Text(if(showPairDetails)"−" else "+")
                     }
                     if(!paired||showPairDetails){
-                    Text(tr(ru,"Eýe ID (diňe Firebase admin üçin)","ID владельца (только для администратора Firebase)"),color=muted,style=MaterialTheme.typography.labelSmall)
+                    Text("Eýe ID (diňe Firebase admin üçin)",color=muted,style=MaterialTheme.typography.labelSmall)
                     Text(ownerUid,style=MaterialTheme.typography.bodySmall)
-                    Text(tr(ru,"Bir gezek Firebase-de gpsControl/owner ýazgysynda ownerUid hökmünde şu ID-ni tassyklamaly.","Один раз подтвердите этот ID в Firebase: gpsControl/owner, поле ownerUid."),color=muted,style=MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick={copy(context,"Owner UID",ownerUid)},modifier=Modifier.fillMaxWidth()){Text(tr(ru,"ID-ni göçür","Копировать ID"))}
-                    Button(onClick={operation{oneTimeCode=cloud.createOwnerCode();ownerRefresh++;ChatRuntime.init(context)}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Bir gezeklik kod döret","Создать одноразовый код"))}
+                    Text("Bir gezek Firebase-de gpsControl/owner ýazgysynda ownerUid hökmünde şu ID-ni tassyklamaly.",color=muted,style=MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick={copy(context,"Owner UID",ownerUid)},modifier=Modifier.fillMaxWidth()){Text("ID-ni göçür")}
+                    Button(onClick={operation{oneTimeCode=cloud.createOwnerCode();ownerRefresh++;ChatRuntime.init(context)}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Bir gezeklik kod döret")}
                     oneTimeCode?.takeIf{it.expiresAtMillis>now && ownerGps?.pair?.driverUid.isNullOrBlank()}?.let{code->
                         Text(code.secret,fontWeight=FontWeight.Bold,color=mint)
-                        Text(tr(ru,"Möhleti: ","Действует до: ")+stamp(code.expiresAtMillis),color=muted)
-                        OutlinedButton(onClick={copy(context,"One-time pairing code",code.secret)},modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Kody göçür","Копировать код"))}
+                        Text("Möhleti: "+stamp(code.expiresAtMillis),color=muted)
+                        OutlinedButton(onClick={copy(context,"One-time pairing code",code.secret)},modifier=Modifier.fillMaxWidth()){Text("Kody göçür")}
                     }
                     }
                 }
             }}
             item{CardBox {
-                Head(tr(ru,"Soňky paýlaşylan çykdajy","Последний переданный расчёт"))
+                Head("Soňky paýlaşylan çykdajy")
                 val c=ownerGps?.cost
-                if(c==null)Text(tr(ru,"Sürüji entek rugsatly hasap ugratmady.","Водитель ещё не отправил расчёт."),color=muted)
+                if(c==null)Text("Sürüji entek rugsatly hasap ugratmady.",color=muted)
                 else {
                     val v=c.share
                     val result=calculateCost(v.distanceKm,v.consumption,v.fuelPrice,v.roadCosts,v.gross.orEmpty())
-                    Pill(if(ownerGps?.costFromCache==true||!network.reading.validated)tr(ru,"SOŇKY BELLI","ПОСЛЕДНИЕ ДАННЫЕ") else tr(ru,"KABUL EDILDI","ПОЛУЧЕНО"),mint)
-                    LabelValue(tr(ru,"Jemi çykdajy","Всего расходы"),result?.total?.let{"${it.toPlainString()} ${v.currency}"}?:"—")
-                    LabelValue(tr(ru,"Arassa girdeji","Чистая выручка"),result?.net?.let{"${it.toPlainString()} ${v.currency}"}?:"—")
-                    LabelValue(tr(ru,"Hasaplanan wagt","Время расчёта"),stamp(v.savedAtMillis))
-                    LabelValue(tr(ru,"Serwerde kabul edildi","Получено сервером"),stamp(c.receivedAtMillis))
+                    Pill(if(ownerGps?.costFromCache==true||!network.reading.validated)"SOŇKY BELLI" else "KABUL EDILDI",mint)
+                    LabelValue("Jemi çykdajy",result?.total?.let{"${it.toPlainString()} ${v.currency}"}?:"—")
+                    LabelValue("Arassa girdeji",result?.net?.let{"${it.toPlainString()} ${v.currency}"}?:"—")
+                    LabelValue("Hasaplanan wagt",stamp(v.savedAtMillis))
+                    LabelValue("Serwerde kabul edildi",stamp(c.receivedAtMillis))
                 }
-                if(ownerGps?.costError!=null)Text(tr(ru,"Çykdajy sinhronlaşmagy tassyklanmady.","Синхронизация расходов не подтверждена."),color=gold)
+                if(ownerGps?.costError!=null)Text("Çykdajy sinhronlaşmagy tassyklanmady.",color=gold)
             }}
         }
         if(cloud.configured&&!ownerMode){
@@ -418,21 +469,21 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier,onChat:()->Unit={},onSettings
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Column(Modifier.weight(1f)){
                         Text(truckName,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-                        Text(registration.ifBlank{tr(ru,"Iş sapary","Рабочий рейс")},color=muted)
+                        Text(registration.ifBlank{"Iş sapary"},color=muted)
                     }
-                    Pill(if(status.sharing) "GPS ON" else if(status.starting) tr(ru,"GARAŞ","ОЖИДАНИЕ") else "GPS OFF",if(status.sharing)mint else if(status.starting)gold else muted)
+                    Pill(if(status.sharing) "GPS açyk" else if(status.starting) "GARAŞ" else "GPS öçük",if(status.sharing)mint else if(status.starting)gold else muted)
                 }
-                if(binding==null)Text(tr(ru,"GPS açmazdan öň aşakda eýe bilen birleş.","Перед запуском GPS подключитесь к владельцу ниже."),color=gold,style=MaterialTheme.typography.bodySmall)
+                if(binding==null)Text("GPS açmazdan öň aşakda eýe bilen birleş.",color=gold,style=MaterialTheme.typography.bodySmall)
                 if(status.sharing||status.starting){
-                    LabelValue(tr(ru,"Soňky ölçeg","Последнее измерение"),stamp(status.lastSample?.measuredAtMillis))
-                    LabelValue(tr(ru,"Garaşýan ýazgylar","Записи в очереди"),status.pendingCount.toString())
-                    LabelValue(tr(ru,"Geçilen ýol","Пробег"),status.lastSample?.distanceMeters?.let{number(it/1000.0)+" km"}?:"—")
-                    OutlinedButton(onClick={tracker.pause();consent=false},modifier=Modifier.fillMaxWidth()){Text(tr(ru,"GPS öçür","Выключить GPS"))}
-                    Button(onClick={tracker.finish();consent=false},modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Sapary tamamla","Завершить рейс"))}
+                    LabelValue("Soňky ölçeg",stamp(status.lastSample?.measuredAtMillis))
+                    LabelValue("Garaşýan ýazgylar",status.pendingCount.toString())
+                    LabelValue("Geçilen ýol",status.lastSample?.distanceMeters?.let{number(it/1000.0)+" km"}?:"—")
+                    OutlinedButton(onClick={tracker.pause();consent=false},modifier=Modifier.fillMaxWidth()){Text("GPS öçür")}
+                    Button(onClick={tracker.finish();consent=false},modifier=Modifier.fillMaxWidth()){Text("Sapary tamamla")}
                 }else{
                     Row(verticalAlignment=Alignment.CenterVertically){
                         Checkbox(consent,{consent=it})
-                        Text(tr(ru,"Şu iş saparynda ýerleşýän ýerimi eýe bilen paýlaşmaga razy. Offline nokatlar soň internet gelende iberilip biler.","Согласен передавать владельцу местоположение в этом рабочем рейсе. Офлайн-точки могут быть отправлены позже."),style=MaterialTheme.typography.bodySmall)
+                        Text("Şu iş saparynda ýerleşýän ýerimi eýe bilen paýlaşmaga razy. Tor ýok wagty saklanan nokatlar soň internet gelende iberilip biler.",style=MaterialTheme.typography.bodySmall)
                     }
                     Button(onClick={
                         val b=binding?:return@Button
@@ -441,47 +492,47 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier,onChat:()->Unit={},onSettings
                             val permissions=mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION)
                             if(Build.VERSION.SDK_INT>=33)permissions.add(Manifest.permission.POST_NOTIFICATIONS)
                             startPerms.launch(permissions.toTypedArray())
-                        }else if(!p.gpsEnabled)error=tr(ru,"Telefonda GPS-i aç.","Включите GPS на телефоне.")
-                        else if(!p.transportReady)error=tr(ru,"Howpsuz baglanyşyk tassyklanmady.","Безопасная связь не подтверждена.")
-                        else if(!(if(status.notice==DriverNotice.PAUSED)tracker.resumeTrip() else tracker.startTrip(b.owner,b.generation)))error=tr(ru,"GPS başlanmady. Rugsatlary we baglanyşygy barla.","GPS не запущен. Проверьте разрешения и связь.")
+                        }else if(!p.gpsEnabled)error="Telefonda GPS-i aç."
+                        else if(!p.transportReady)error="Howpsuz baglanyşyk tassyklanmady."
+                        else if(!(if(status.notice==DriverNotice.PAUSED)tracker.resumeTrip() else tracker.startTrip(b.owner,b.generation)))error="GPS başlanmady. Rugsatlary we baglanyşygy barla."
                     },enabled=binding!=null&&consent&&!busy&&status.initialized,modifier=Modifier.fillMaxWidth()){
-                        Text(if(status.notice==DriverNotice.PAUSED)tr(ru,"GPS-i täzeden aç","Возобновить GPS") else tr(ru,"Sapara başla · GPS aç","Начать рейс · включить GPS"))
+                        Text(if(status.notice==DriverNotice.PAUSED)"GPS-i täzeden aç" else "Sapara başla · GPS aç")
                     }
-                    if(status.notice==DriverNotice.PAUSED)OutlinedButton(onClick={tracker.finish();consent=false},modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Sapary tamamla","Завершить рейс"))}
-                    LabelValue(tr(ru,"Garaşýan ýazgylar","Записи в очереди"),status.pendingCount.toString())
-                    if(status.droppedCount>0)LabelValue(tr(ru,"Saklanyp bilmedik","Не сохранено"),status.droppedCount.toString(),gold)
+                    if(status.notice==DriverNotice.PAUSED)OutlinedButton(onClick={tracker.finish();consent=false},modifier=Modifier.fillMaxWidth()){Text("Sapary tamamla")}
+                    LabelValue("Garaşýan ýazgylar",status.pendingCount.toString())
+                    if(status.droppedCount>0)LabelValue("Saklanyp bilmedik",status.droppedCount.toString(),gold)
                 }
-                Text(driverNotice(status.notice,ru),color=muted,style=MaterialTheme.typography.bodySmall)
-                Text(tr(ru,"GPS ON wagty hemişelik Android bildirişi görünýär. Sürüşden daşary gizlin GPS ýok.","При включённом GPS видимо постоянное уведомление Android. Скрытого GPS вне рейса нет."),color=muted,style=MaterialTheme.typography.bodySmall)
+                Text(driverNotice(status.notice),color=muted,style=MaterialTheme.typography.bodySmall)
+                Text("GPS açyk wagty hemişelik Android bildirişi görünýär. Sürüşden daşary gizlin GPS ýok.",color=muted,style=MaterialTheme.typography.bodySmall)
             }}
             item{CardBox {
-                Head(tr(ru,"Eýe bilen birleşdir","Связь с владельцем"))
+                Head("Eýe bilen birleşdir")
                 val b=binding
                 if(b==null){
-                    OutlinedTextField(inputCode,{inputCode=it.take(64)},label={Text(tr(ru,"Bir gezeklik kod","Одноразовый код"))},singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(inputCode,{inputCode=it.take(64)},label={Text("Bir gezeklik kod")},singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
                     Button(onClick={operation{
                         cloud.signIn()
                         val result=cloud.claimCode(inputCode.trim())
                         val new=Binding(result.ownerUid,result.driverUid,result.generation)
                         binding=new;store.binding(new);inputCode="";ChatRuntime.init(context);ChatRuntime.onNetworkRestored(context)
-                    }},enabled=!busy&&inputCode.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text(tr(ru,"Howpsuz birleşdir","Подключить безопасно"))}
+                    }},enabled=!busy&&inputCode.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Howpsuz birleşdir")}
                 }else{
-                    Pill(tr(ru,"BIRLEŞDIRILEN ENJAM","ПОДКЛЮЧЁННОЕ УСТРОЙСТВО"),mint)
-                    Text(tr(ru,"Eýe diňe iş saparynda rugsat berlen GPS maglumatlaryny alyp biler.","Владелец получает GPS только в разрешённом рабочем рейсе."),color=muted)
-                    TextButton(onClick={confirmRevoke=true}){Text(tr(ru,"Birleşmäni ýatyr","Разорвать связь"),color=red)}
+                    Pill("BIRLEŞDIRILEN ENJAM",mint)
+                    Text("Eýe diňe iş saparynda rugsat berlen GPS maglumatlaryny alyp biler.",color=muted)
+                    TextButton(onClick={confirmRevoke=true}){Text("Birleşmäni ýatyr",color=red)}
                 }
             }}
         }
         item{
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                OutlinedButton(onClick=onChat,modifier=Modifier.weight(1f)){Text(tr(ru,"Çat","Чат"))}
-                OutlinedButton(onClick=onSettings,modifier=Modifier.weight(1f)){Text(tr(ru,"Sazlamalar","Настройки"))}
+                OutlinedButton(onClick=onChat,modifier=Modifier.weight(1f)){Text("Çat")}
+                OutlinedButton(onClick=onSettings,modifier=Modifier.weight(1f)){Text("Sazlamalar")}
             }
         }
-        item{Text(tr(ru,"Hakyky elýeterlilik mobil operator, ýurt we rugsatlara bagly. Internet ýok wagty eýe diňe öňki nokady görüp biler.","Доступность зависит от страны, оператора и разрешений. Без интернета владелец может видеть только последнюю полученную точку."),color=muted,style=MaterialTheme.typography.bodySmall)}
+        item{Text("Hakyky elýeterlilik mobil operator, ýurt we rugsatlara bagly. Internet ýok wagty eýe diňe öňki nokady görüp biler.",color=muted,style=MaterialTheme.typography.bodySmall)}
     }
-    if(confirmRevoke)AlertDialog(onDismissRequest={confirmRevoke=false},title={Text(tr(ru,"Baglanyşygy ýatyrmalymy?","Разорвать подключение?"))},
-        text={Text(tr(ru,"Täze GPS paýlaşmasy durar. Sürüji ýatyrsa, iberilmedik nokatlar aýrylar.","Новая передача GPS прекращается. При отзыве водителем неотправленные точки удаляются."))},
+    if(confirmRevoke)AlertDialog(onDismissRequest={confirmRevoke=false},title={Text("Baglanyşygy ýatyrmalymy?")},
+        text={Text("Täze GPS paýlaşmasy durar. Sürüji ýatyrsa, iberilmedik nokatlar aýrylar.")},
         confirmButton={TextButton(onClick={
             confirmRevoke=false
             if(ownerMode){
@@ -498,20 +549,20 @@ fun GpsPanel(ru:Boolean,modifier:Modifier=Modifier,onChat:()->Unit={},onSettings
                 consent=false;store.binding(null);binding=null
                 if(b!=null)operation{cloud.revoke(b.owner)}
             }
-        }){Text(tr(ru,"Ýatyr","Отозвать"),color=red)}},
-        dismissButton={TextButton(onClick={confirmRevoke=false}){Text(tr(ru,"Yza","Назад"))}})
+        }){Text("Ýatyr",color=red)}},
+        dismissButton={TextButton(onClick={confirmRevoke=false}){Text("Yza")}})
 }
-private fun driverNotice(notice:DriverNotice,ru:Boolean):String=when(notice){
-    DriverNotice.IDLE->tr(ru,"GPS öçürilen.","GPS выключен.")
-    DriverNotice.STARTING->tr(ru,"GPS başlanýar.","GPS запускается.")
-    DriverNotice.WAITING_FIX->tr(ru,"GPS nokady garaşylýar.","Ожидание GPS-координаты.")
-    DriverNotice.SHARING->tr(ru,"Rugsatly GPS paýlaşylýar.","GPS передаётся с согласия.")
-    DriverNotice.GPS_UNAVAILABLE->tr(ru,"GPS elýeterli däl.","GPS недоступен.")
-    DriverNotice.PAUSED->tr(ru,"GPS paýlaşmasy duruzylan.","Передача GPS приостановлена.")
-    DriverNotice.FINISHED->tr(ru,"Sapar tamamlandy.","Рейс завершён.")
-    DriverNotice.REVOKED->tr(ru,"Rugsat ýatyryldy.","Согласие отозвано.")
-    DriverNotice.INTERRUPTED->tr(ru,"GPS kesildi. Öz eliň bilen täzeden aç.","GPS прерван. Запустите вручную.")
-    DriverNotice.UNPAIRED->tr(ru,"Howpsuz birleşme ýok.","Нет безопасного подключения.")
-    DriverNotice.PERMISSION_REQUIRED->tr(ru,"GPS/bildiriş rugsady gerek.","Нужно разрешение GPS/уведомлений.")
-    DriverNotice.ERROR->tr(ru,"GPS näsazlygy.","Ошибка GPS.")
+private fun driverNotice(notice:DriverNotice):String=when(notice){
+    DriverNotice.IDLE->"GPS öçürilen."
+    DriverNotice.STARTING->"GPS başlanýar."
+    DriverNotice.WAITING_FIX->"GPS nokady garaşylýar."
+    DriverNotice.SHARING->"Rugsatly GPS paýlaşylýar."
+    DriverNotice.GPS_UNAVAILABLE->"GPS elýeterli däl."
+    DriverNotice.PAUSED->"GPS paýlaşmasy duruzylan."
+    DriverNotice.FINISHED->"Sapar tamamlandy."
+    DriverNotice.REVOKED->"Rugsat ýatyryldy."
+    DriverNotice.INTERRUPTED->"GPS kesildi. Öz eliň bilen täzeden aç."
+    DriverNotice.UNPAIRED->"Howpsuz birleşme ýok."
+    DriverNotice.PERMISSION_REQUIRED->"GPS/bildiriş rugsady gerek."
+    DriverNotice.ERROR->"GPS näsazlygy."
 }

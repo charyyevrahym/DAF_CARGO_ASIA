@@ -12,6 +12,7 @@ class AtlasNavigationTest {
     @get:Rule val compose=createAndroidComposeRule<MainActivity>()
     @Test fun rolesAndPrivateNavigation(){
         compose.onNodeWithTag("atlas_nav_GPS").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("gps_controls").performClick()
         compose.onNodeWithTag("atlas_owner").assertIsDisplayed().performClick().assertIsSelected()
         compose.onNodeWithTag("atlas_driver").performClick().assertIsSelected()
         compose.onNodeWithTag("atlas_nav_SEARCH").assertDoesNotExist()

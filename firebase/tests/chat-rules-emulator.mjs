@@ -116,7 +116,9 @@ await deny("oversized freight summary denied",create(owner,"f1",text("f1",{kind:
 await ok("explicit freight summary",create(owner,"f1",text("f1",{kind:"FREIGHT",text:"Synthetic freight, no real load"})));
 const media=(id,overrides={})=>text(id,{kind:"ATTACHMENT",text:null,filename:"synthetic.pdf",mime:"application/pdf",bytes:Buffer.from("%PDF-synthetic"),...overrides});
 await deny("unsafe MIME denied",create(owner,"a1",media("a1",{filename:"x.exe",mime:"application/octet-stream"})));
-await deny("video/mp4 denied under existing media policy",create(owner,"a1",media("a1",{filename:"x.mp4",mime:"video/mp4",bytes:Buffer.from("synthetic video")})));
+await deny("wrong video suffix",create(owner,"v1",media("v1",{filename:"x.m4a",mime:"video/mp4"})));
+await deny("oversize video",create(owner,"v1",media("v1",{filename:"x.mp4",mime:"video/mp4",bytes:Buffer.alloc(262145)})));
+await ok("bounded MP4 accepted",create(owner,"v1",media("v1",{filename:"x.mp4",mime:"video/mp4",bytes:Buffer.alloc(262144)})));
 await deny("unsupported WebP denied",create(owner,"a1",media("a1",{filename:"x.webp",mime:"image/webp"})));
 await deny("mismatched suffix denied",create(owner,"a1",media("a1",{filename:"x.exe"})));
 await deny("path segment filename denied",create(owner,"a1",media("a1",{filename:"../synthetic.pdf"})));

@@ -9,7 +9,7 @@ import tm.dafcargo.asia.chat.cloud.ChatCursor
 import tm.dafcargo.asia.chat.cloud.ChatLink
 
 /** Separate private file; no schema change to freight or GPS tables. */
-internal class ChatStore(context:Context,name:String="cargo-chat.db"):SQLiteOpenHelper(context.applicationContext,name,null,1){
+internal class ChatStore(context:Context,name:String="cargo-chat.db"):SQLiteOpenHelper(context.applicationContext,name,null,2){
     override fun onCreate(db:SQLiteDatabase){
         db.execSQL("""CREATE TABLE messages(
             generation TEXT NOT NULL,id TEXT NOT NULL,sender TEXT NOT NULL,kind TEXT NOT NULL,
@@ -19,9 +19,20 @@ internal class ChatStore(context:Context,name:String="cargo-chat.db"):SQLiteOpen
             PRIMARY KEY(generation,id))""")
         db.execSQL("CREATE INDEX chat_time ON messages(generation,created,id)")
         db.execSQL("CREATE TABLE cursor(generation TEXT PRIMARY KEY,seconds INTEGER NOT NULL,nanos INTEGER NOT NULL,id TEXT NOT NULL)")
+        createDeleted(db)
         db.execSQL("CREATE TABLE revoked(generation TEXT PRIMARY KEY)")
     }
-    override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int){error("Chat DB migration required")}
+    private fun createDeleted(db:SQLiteDatabase){
+        db.execSQL("CREATE TABLE removed(generation TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(generation,id))")
+    }
+    override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int){if(oldVersion<2)createDeleted(db)}
+    // Keep only a key to prevent the latest-page listener from restoring a local deletion.
+    fun deleteLocal(g:String,id:String)=tx{db->
+        if(revoked(db,g))return@tx false
+        val deleted=db.delete("messages","generation=? AND id=? AND receipt!='QUEUED'",arrayOf(g,id))
+        if(deleted>0) db.execSQL("INSERT OR IGNORE INTO removed VALUES(?,?)",arrayOf(g,id))
+        deleted>0
+    }
     private fun Cursor.s(k:String)=getString(getColumnIndexOrThrow(k))
     private fun Cursor.n(k:String)=getColumnIndexOrThrow(k)
     private fun Cursor.lng(k:String)=getLong(n(k))
@@ -55,6 +66,7 @@ internal class ChatStore(context:Context,name:String="cargo-chat.db"):SQLiteOpen
     /** Idempotent receipt merge; payload immutable. Acknowledgment only after the transaction succeeds. */
     fun merge(m:LocalMessage):Boolean=tx{db->
         if(revoked(db,m.generation)||!ChatLimits.validReceived(m)||m.serverAt==null)return@tx false
+        if(db.rawQuery("SELECT 1 FROM removed WHERE generation=? AND id=?",arrayOf(m.generation,m.id)).use{it.moveToFirst()})return@tx true
         val old=find(db,m.generation,m.id)
         if(old==null){
             if(!room(db,m))return@tx false
@@ -125,10 +137,11 @@ internal class ChatStore(context:Context,name:String="cargo-chat.db"):SQLiteOpen
     /** Durable tombstone makes any racing writer fail closed. */
     fun revoke(g:String)=tx{db->
         db.insertWithOnConflict("revoked",null,ContentValues().apply{put("generation",g)},SQLiteDatabase.CONFLICT_IGNORE)
-        db.delete("messages","generation=?",arrayOf(g));db.delete("cursor","generation=?",arrayOf(g));Unit
+        db.delete("messages","generation=?",arrayOf(g));db.delete("cursor","generation=?",arrayOf(g));db.delete("removed","generation=?",arrayOf(g));Unit
     }
     /** Explicit local deletion only after all outgoing records acknowledged. */
     fun clearHistory(g:String,uid:String)=tx{db->
+        db.execSQL("INSERT OR IGNORE INTO removed SELECT generation,id FROM messages WHERE generation=? AND (sender!=? AND read_ack=1 OR sender=? AND receipt IN ('READ','FAILED'))",arrayOf(g,uid,uid))
         db.delete("messages","generation=? AND (sender!=? AND read_ack=1 OR sender=? AND receipt IN ('READ','FAILED'))",arrayOf(g,uid,uid))
     }
     companion object{

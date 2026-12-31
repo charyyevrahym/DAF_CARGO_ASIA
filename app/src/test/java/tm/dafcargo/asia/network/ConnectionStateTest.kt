@@ -13,6 +13,7 @@ class ConnectionStateTest {
     @Test fun mobileToWifi(){val a=ConnectionState().update(mobile);assertTrue(a.update(wifi).shouldReconnect(a))}
     @Test fun vpnOn(){val a=ConnectionState().update(mobile);val b=a.update(vpn);assertTrue(b.reading.vpn);assertTrue(b.shouldReconnect(a))}
     @Test fun vpnOff(){val a=ConnectionState().update(vpn);val b=a.update(mobile);assertFalse(b.reading.vpn);assertTrue(b.shouldReconnect(a))}
+    @Test fun sameHandleChangedRoute(){val a=ConnectionState().update(mobile);assertTrue(a.update(mobile.copy(routeFingerprint=9)).shouldReconnect(a))}
     @Test fun duplicateCallback(){val a=ConnectionState().update(wifi);assertFalse(a.update(wifi).shouldReconnect(a));assertEquals(a.revision,a.update(wifi).revision)}
     @Test fun slowEstimateNoRestart(){val a=ConnectionState().update(mobile);assertFalse(a.update(mobile.copy(estimatedDownKbps=64)).shouldReconnect(a))}
     @Test fun validatedChange(){val a=ConnectionState().update(vpn.copy(validated=false));assertTrue(a.needsServiceVerification);val b=a.update(vpn);assertTrue(b.shouldReconnect(a));assertFalse(b.needsServiceVerification)}

@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import tm.dafcargo.asia.MainActivity
-import tm.dafcargo.asia.DriverStore
 import tm.dafcargo.asia.gps.ui.CargoApplication
 import tm.dafcargo.asia.chat.cloud.*
 import java.util.concurrent.TimeUnit
@@ -91,7 +90,6 @@ object ChatRuntime {
     }
     private fun net()=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     fun onNetworkRestored(context:Context){scope.launch{val ctx=context.applicationContext;startPeriodicIfPaired(ctx);if((ctx as CargoApplication).gpsCloud.configured&&(ctx.gpsCloud.currentUid!=null)){
-            schedule(ctx)
             // Escape the old network's WorkManager backoff; the same mutex and IDs serialize both workers.
             WorkManager.getInstance(ctx).enqueueUniqueWork("cargo_chat_reconnect",ExistingWorkPolicy.KEEP,request())
         }}}
@@ -122,7 +120,12 @@ object ChatRuntime {
             when(cloud.send(link,m.cloudMessage(link))){
                 ChatResult.SENT->store.setReceipt(link.generation,m.id,Receipt.SENT)
                 ChatResult.INVALID->store.setReceipt(link.generation,m.id,Receipt.FAILED)
-                ChatResult.UNPAIRED->{revoke(ctx,link.generation);return@withLock true}
+                ChatResult.UNPAIRED->{
+                    // A valid pair can be denied an attachment by an older MIME policy.
+                    // Only a server pairing check may revoke the local conversation.
+                    if(verify(ctx)!=link)return@withLock true
+                    store.setReceipt(link.generation,m.id,Receipt.FAILED)
+                }
                 ChatResult.RETRY->{retry=true;break}
             }
         }
@@ -200,16 +203,15 @@ object ChatRuntime {
         val manager=ctx.getSystemService(NotificationManager::class.java)
         if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(ctx,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return
         if(!manager.areNotificationsEnabled())return
-        val ru=DriverStore(ctx).russian()
-        val chan=NotificationChannel(CHANNEL,if(ru)"Личные сообщения" else "Şahsy habarlar",NotificationManager.IMPORTANCE_LOW)
+        val chan=NotificationChannel(CHANNEL,"Şahsy habarlar",NotificationManager.IMPORTANCE_LOW)
         chan.setSound(null,null);chan.enableVibration(false);chan.lockscreenVisibility=android.app.Notification.VISIBILITY_SECRET
         manager.createNotificationChannel(chan)
         if(manager.getNotificationChannel(CHANNEL)?.importance==NotificationManager.IMPORTANCE_NONE)return
         val intent=android.content.Intent(ctx,MainActivity::class.java).putExtra("open_chat",true).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pending=android.app.PendingIntent.getActivity(ctx,NOTIFY_ID,intent,android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
         val notification=NotificationCompat.Builder(ctx,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_email)
-            .setContentTitle(if(ru)"Личные сообщения" else "Şahsy habarlar")
-            .setContentText(if(ru)"Новое сообщение. Откройте после остановки." else "Täze habar. Duralgaňyzda açyň.")
+            .setContentTitle("Şahsy habarlar")
+            .setContentText("Täze habar. Duralgaňyzda açyň.")
             .setSilent(true).setVisibility(NotificationCompat.VISIBILITY_SECRET).setAutoCancel(true).setContentIntent(pending).build()
         runCatching{manager.notify(NOTIFY_ID,notification)}.onSuccess{store.markNotified(link.generation,messages.map{it.id})}
     }

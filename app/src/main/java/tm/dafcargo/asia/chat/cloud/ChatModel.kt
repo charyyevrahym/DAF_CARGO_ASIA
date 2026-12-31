@@ -30,6 +30,7 @@ object ChatPolicy {
     const val MAX_AGE_MS=2592000000L
     val mimeSuffixes = mapOf(
         "image/jpeg" to setOf("jpg","jpeg"),"image/png" to setOf("png"),
+        "video/mp4" to setOf("mp4"),
         "audio/mp4" to setOf("m4a","mp4"),"application/pdf" to setOf("pdf"),
         "text/plain" to setOf("txt")
     )
