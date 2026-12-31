@@ -1,5 +1,6 @@
 package tm.dafcargo.asia.gps
 
+import androidx.core.content.edit
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -27,7 +28,7 @@ internal object DriverRuntime {
     fun withhold(context:Context,owner:String,generation:String){
         withheldPairs.add(owner to generation)
         // Durable fail-closed marker, written before any later upload can be scheduled.
-        context.getSharedPreferences("cargo-gps-consent",Context.MODE_PRIVATE).edit().putBoolean(owner+"|"+generation,true).commit()
+        context.getSharedPreferences("cargo-gps-consent",Context.MODE_PRIVATE).edit(commit = true) { putBoolean(owner+"|"+generation,true) }
     }
     fun withheld(context:Context,owner:String,generation:String)=withheldPairs.contains(owner to generation) ||
         context.getSharedPreferences("cargo-gps-consent",Context.MODE_PRIVATE).getBoolean(owner+"|"+generation,false)

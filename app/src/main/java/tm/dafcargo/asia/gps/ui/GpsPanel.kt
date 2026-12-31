@@ -1,5 +1,6 @@
 package tm.dafcargo.asia.gps.ui
 
+import androidx.core.content.edit
 import android.Manifest
 import android.app.Application
 import android.content.ClipData
@@ -91,9 +92,9 @@ private data class Binding(val owner:String,val driver:String,val generation:Str
 private class GpsUiStore(context:Context){
     private val p=context.getSharedPreferences("cargo_gps_ui",Context.MODE_PRIVATE)
     fun ownerMode()=p.getString("mode","driver")=="owner"
-    fun mode(owner:Boolean){p.edit().putString("mode",if(owner)"owner" else "driver").apply()}
+    fun mode(owner:Boolean){p.edit { putString("mode",if(owner)"owner" else "driver") }}
     fun ownerUid()=p.getString("owner_uid","").orEmpty()
-    fun ownerUid(uid:String){p.edit().putString("owner_uid",uid).apply()}
+    fun ownerUid(uid:String){p.edit { putString("owner_uid",uid) }}
     fun binding():Binding? {
         val o=p.getString("pair_owner",null)?:return null
         val d=p.getString("pair_driver",null)?:return null
@@ -101,10 +102,10 @@ private class GpsUiStore(context:Context){
         return Binding(o,d,g)
     }
     fun binding(b:Binding?){
-        val edit=p.edit()
-        if(b==null)edit.remove("pair_owner").remove("pair_driver").remove("pair_generation")
-        else edit.putString("pair_owner",b.owner).putString("pair_driver",b.driver).putString("pair_generation",b.generation)
-        edit.apply()
+        p.edit {
+            if(b==null)remove("pair_owner").remove("pair_driver").remove("pair_generation")
+            else putString("pair_owner",b.owner).putString("pair_driver",b.driver).putString("pair_generation",b.generation)
+        }
     }
 }
 private val mint=Color(0xFF49DFAA)

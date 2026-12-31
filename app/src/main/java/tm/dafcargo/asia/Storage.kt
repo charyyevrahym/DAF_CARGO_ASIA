@@ -1,5 +1,6 @@
 package tm.dafcargo.asia
 
+import androidx.core.content.edit
 import android.content.Context
 import androidx.room.*
 
@@ -29,8 +30,8 @@ class DriverStore(context:Context) {
         Trailer.entries.firstOrNull{it.name==prefs.getString("trailer","ANY")}?:Trailer.ANY,prefs.getString("tons","").orEmpty(),
         prefs.getString("consumption","").orEmpty(),prefs.getString("currency","USD").orEmpty(),prefs.getString("fuel","").orEmpty(),prefs.getString("toll","").orEmpty())
     fun save(p:DriverProfile) {
-        prefs.edit().putString("truck",p.truck.take(80)).putString("reg",p.registration.take(40)).putString("trailer",p.trailer.name)
+        prefs.edit { putString("truck",p.truck.take(80)).putString("reg",p.registration.take(40)).putString("trailer",p.trailer.name)
             .putString("tons",p.maxTons).putString("consumption",p.consumption).putString("currency",p.currency)
-            .putString("fuel",p.fuelPrice).putString("toll",p.toll).apply()
+            .putString("fuel",p.fuelPrice).putString("toll",p.toll) }
     }
 }

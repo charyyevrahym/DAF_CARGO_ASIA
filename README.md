@@ -44,3 +44,14 @@ Codemagic ulgamynda `android-signed` iş tertibini ulanyň. Bar bolan `daf_cargo
 - [Firebase düzgünleri](docs/GPS_FIREBASE.md)
 - [Tor dikeldişi](docs/NETWORK_RECOVERY.md)
 - [Çat](docs/CHAT_OPERATIONS.md)
+
+## Emulýatorda interfeýsi barlamak
+
+Şahsy maglumatlary bolmadyk, gulpy açyk Android emulýatoryny ulanyň. Ekran synagy üçin `google-services.json` goşulmadyk debug wersiýasy gerek. Birnäçe enjam bar bolsa `ANDROID_SERIAL` arkaly emulýatory saýlaň.
+
+```sh
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+./scripts/emulator_qa.sh
+```
+
+Synag Karta, Çat, Hasap we Sazlamalar bölümlerini gezýär. Üstünlikli geçende dört PNG suraty we synag ýazgylaryny `app/build/emulator-qa-…` bukjasynda saklaýar. Soňra maglumat bazasy, ulag kartasy we geçiş synaglary geçirilýär. Şahsy nusgalar Git-e goşulmaýar.

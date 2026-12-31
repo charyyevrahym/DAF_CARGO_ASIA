@@ -1,5 +1,6 @@
 package tm.dafcargo.asia.gps.map
 
+import androidx.core.database.sqlite.transaction
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -45,16 +46,15 @@ internal class ObservedRouteStore(context:Context, name:String="cargo-observed-r
     }
     @Synchronized fun record(pair:PairLink,s:CloudGpsSample,now:Long){
         if(!validObserved(pair,s,now))return
-        val db=writableDatabase;db.beginTransaction()
-        try{
+        val db=writableDatabase
+        db.transaction {
             db.insertWithOnConflict("route",null,ContentValues().apply{
                 put("owner",pair.ownerUid);put("generation",pair.generation);put("trip",s.tripId);put("seq",s.seq);put("measured",s.measuredAtMillis)
                 put("lat",s.lat);put("lon",s.lon);put("distance",s.distanceMeters);put("stop",s.stoppedSinceMillis)
             },SQLiteDatabase.CONFLICT_IGNORE)
             db.delete("route","measured<?",arrayOf((now-30L*86_400_000L).toString()))
             db.execSQL("DELETE FROM route WHERE rowid IN (SELECT rowid FROM route ORDER BY measured DESC LIMIT -1 OFFSET 5000)")
-            db.setTransactionSuccessful()
-        }finally{db.endTransaction()}
+        }
     }
     @Synchronized fun history(pair:PairLink):List<ObservedPoint> = readableDatabase.query("route",arrayOf("trip","seq","measured","lat","lon","distance","stop"),
         "owner=? AND generation=?",arrayOf(pair.ownerUid,pair.generation),null,null,"measured DESC,seq DESC","5000").use{c->

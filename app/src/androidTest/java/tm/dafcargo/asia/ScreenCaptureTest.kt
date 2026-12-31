@@ -20,19 +20,33 @@ class ScreenCaptureTest {
         val context=instrumentation.targetContext
         require(context.packageName.endsWith(".debug"))
         require(!(context.applicationContext as tm.dafcargo.asia.gps.ui.CargoApplication).gpsCloud.configured)
-        compose.waitForIdle()
-        Thread.sleep(750)
-        val bitmap=checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-        try {
-            context.cacheDir.resolve("$name.png").outputStream().use {
-                check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))
-            }
-        }finally{bitmap.recycle()}
+        // A software emulator can report an idle Compose tree before SurfaceFlinger
+        // has published the first frame. Never save a blank display as evidence.
+        repeat(5) {
+            compose.waitForIdle()
+            Thread.sleep(if (name == "karta") 2000L else 750L)
+            val shot = instrumentation.uiAutomation.takeScreenshot() ?: return@repeat
+            val bitmap = if (shot.config == Bitmap.Config.HARDWARE) {
+                try { checkNotNull(shot.copy(Bitmap.Config.ARGB_8888, false)) }
+                finally { shot.recycle() }
+            } else shot
+            try {
+                val pixels = IntArray(64) { index ->
+                    bitmap.getPixel((2 * (index % 8) + 1) * bitmap.width / 16,
+                        (2 * (index / 8) + 1) * bitmap.height / 16)
+                }
+                if (pixels.all { it == pixels.first() }) return@repeat
+                context.cacheDir.resolve("$name.png").outputStream().use {
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                return
+            } finally { bitmap.recycle() }
+        }
+        error("Ekranyň şekili alynmady · $name")
     }
 
     @Test fun threeDestinationsAndSettings(){
         compose.onNodeWithTag("vehicle_sheet").assertIsDisplayed()
-        capture("karta")
         compose.onNodeWithTag("atlas_nav_CHAT").performClick()
         compose.onNodeWithTag("private_settings").assertIsDisplayed()
         capture("chat")
@@ -42,5 +56,9 @@ class ScreenCaptureTest {
         compose.onNodeWithTag("private_settings").performClick()
         compose.onNodeWithTag("atlas_edit_truck").assertIsDisplayed()
         capture("sazlamalar")
+        compose.onNodeWithText("‹ Yza").performClick()
+        compose.onNodeWithTag("atlas_nav_GPS").performClick()
+        compose.onNodeWithTag("vehicle_sheet").assertIsDisplayed()
+        capture("karta")
     }
 }

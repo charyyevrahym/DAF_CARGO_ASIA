@@ -1,5 +1,6 @@
 package tm.dafcargo.asia.gps.cloud
 
+import androidx.core.content.edit
 import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
@@ -154,7 +155,7 @@ class FirebaseGpsCloud(context: Context) : GpsTransport {
                     "consumedAt" to null,
                     "createdAt" to FieldValue.serverTimestamp(),
                 ))
-                if (oldCodeExists && previousCode != null && priorGeneration != generation) {
+                if (oldCodeExists && priorGeneration != generation) {
                     tx.delete(previousCode)
                 }
                 Unit
@@ -243,14 +244,14 @@ class FirebaseGpsCloud(context: Context) : GpsTransport {
     }
 
     private fun saveBinding(link: PairLink) {
-        prefs.edit().putString("owner", link.ownerUid).putString("driver", link.driverUid)
-            .putString("generation", link.generation).commit()
+        prefs.edit(commit = true) { putString("owner", link.ownerUid).putString("driver", link.driverUid)
+            .putString("generation", link.generation) }
     }
 
     private fun clearBindingIfMatches(ownerUid: String, generation: String? = null) {
         if (prefs.getString("owner", null) == ownerUid &&
             (generation == null || prefs.getString("generation", null) == generation)) {
-            prefs.edit().remove("owner").remove("driver").remove("generation").commit()
+            prefs.edit(commit = true) { remove("owner").remove("driver").remove("generation") }
         }
     }
 
@@ -276,7 +277,7 @@ class FirebaseGpsCloud(context: Context) : GpsTransport {
                     val codeExists = code?.let { tx.get(it).exists() } == true
                     tx.delete(latest)
                     tx.delete(cost)
-                    if (codeExists && code != null) tx.delete(code)
+                    if (codeExists) tx.delete(code)
                     if (prior.exists()) tx.delete(pair)
                     Unit
                 }.await()
@@ -552,14 +553,13 @@ class FirebaseGpsCloud(context: Context) : GpsTransport {
         private const val NETWORK_TIMEOUT_MS = 15_000L
         private val authMutex = Mutex()
         private val settingsLock = Any()
-        private var configuredDb: FirebaseFirestore? = null
 
         private fun configureMemoryCache(app: FirebaseApp): FirebaseFirestore = synchronized(settingsLock) {
-            configuredDb ?: FirebaseFirestore.getInstance(app).also {
+            FirebaseFirestore.getInstance(app).also {
+                if (it.firestoreSettings.cacheSettings is MemoryCacheSettings) return@also
                 it.firestoreSettings = FirebaseFirestoreSettings.Builder()
                     .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build())
                     .build()
-                configuredDb = it
             }
         }
 

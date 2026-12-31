@@ -1,5 +1,6 @@
 package tm.dafcargo.asia
 
+import androidx.core.content.edit
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.location.LocationManager
@@ -87,7 +88,7 @@ private fun Person.photo(ctx:Context) = ctx.filesDir.resolve("avatar-$name.jpg")
                 Text("Profil diňe şu enjamda görünýär. Surat derrew üýtgeýär.",style=MaterialTheme.typography.bodySmall)
                 if(failure) Text("Surat üýtgedilmedi",color=MaterialTheme.colorScheme.error)
             }
-        },confirmButton={TextButton(onClick={ctx.profiles().edit().putString(person.name,name.trim()).apply();revision++;edit=null}){Text("Sakla")}})
+        },confirmButton={TextButton(onClick={ctx.profiles().edit { putString(person.name,name.trim()) };revision++;edit=null}){Text("Sakla")}})
     }
 }
 

@@ -1,8 +1,9 @@
 package tm.dafcargo.asia
 
+import androidx.core.content.edit
 import android.Manifest
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -283,7 +284,7 @@ class MainActivity:ComponentActivity(){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 SettingIcon(ImageVector.vectorResource(R.drawable.ic_gps))
                 Column(Modifier.weight(1f)){Text("Gijeki karta",fontWeight=FontWeight.SemiBold);Text("Garaňky karta görnüşi",color=Muted,style=MaterialTheme.typography.bodySmall)}
-                Switch(checked=night,onCheckedChange={night=it;prefs.edit().putBoolean("satellite",false).putBoolean("night",it).apply()})
+                Switch(checked=night,onCheckedChange={night=it;prefs.edit { putBoolean("satellite",false).putBoolean("night",it) }})
             }
             HorizontalDivider(color=Border)
             SettingLink(ImageVector.vectorResource(R.drawable.ic_gps),"GPS paýlaşmagy","Diňe rugsatly iş saparynda",onGps)
@@ -302,7 +303,7 @@ class MainActivity:ComponentActivity(){
             HorizontalDivider(color=Border)
             SettingLink(ImageVector.vectorResource(R.drawable.ic_file_open),"Maliýe nusgasy","JSON eksport",onFinance)
             HorizontalDivider(color=Border)
-            SettingLink(Icons.Filled.Info,"Gizlinlik we rugsatlar","GPS, mikrofon we media",{androidSettings(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+ctx.packageName)))})
+            SettingLink(Icons.Filled.Info,"Gizlinlik we rugsatlar","GPS, mikrofon we media",{androidSettings(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,("package:"+ctx.packageName).toUri()))})
             HorizontalDivider(color=Border)
             BackupLink()
         }}

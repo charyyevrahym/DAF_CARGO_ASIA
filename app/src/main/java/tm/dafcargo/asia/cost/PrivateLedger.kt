@@ -1,5 +1,6 @@
 package tm.dafcargo.asia.cost
 
+import androidx.core.database.sqlite.transaction
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -93,9 +94,8 @@ internal class LedgerStore(context:Context, name:String="cargo-ledger.db"):SQLit
         require(root.getInt("schema") in 1..2)
         val rows=root.getJSONArray("ledger")
         val db=writableDatabase
-        db.beginTransaction()
-        var added=0
-        try{
+        return db.transaction {
+            var added=0
             for(i in 0 until rows.length()){
                 val o=rows.getJSONObject(i)
                 val e=LedgerEntry(o.getString("id"),LedgerCategory.valueOf(o.getString("category")),
@@ -105,9 +105,8 @@ internal class LedgerStore(context:Context, name:String="cargo-ledger.db"):SQLit
                 val record=values(e)
                 if(db.insertWithOnConflict("ledger",null,record,SQLiteDatabase.CONFLICT_IGNORE)!=-1L) added++
             }
-            db.setTransactionSuccessful()
-            return added
-        }finally{db.endTransaction()}
+            added
+        }
     }
     @Synchronized fun all():List<LedgerEntry> = readableDatabase.query("ledger",null,null,null,null,null,"day DESC,id DESC").use{c->
         buildList{while(c.moveToNext()){

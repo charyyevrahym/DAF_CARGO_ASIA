@@ -1,5 +1,9 @@
 package tm.dafcargo.asia.gps.map
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.core.graphics.createBitmap
+import androidx.core.content.edit
 import android.content.Context
 import androidx.compose.foundation.*
 import androidx.compose.material3.*
@@ -193,7 +197,7 @@ private class OwnerMapController(private val context: Context, initial: RealPoin
     private var point = initial
     private var route = """{"type":"FeatureCollection","features":[]}"""
     var pitch by mutableStateOf(false)
-    var bearing by mutableStateOf(0f)
+    var bearing by mutableFloatStateOf(0f)
     private var map: MapLibreMap? = null
     private var styleReady: Style? = null
     private var styleRequested = false
@@ -280,7 +284,7 @@ private class OwnerMapController(private val context: Context, initial: RealPoin
     }
 
     private fun badge(directed:Boolean):Bitmap{
-        val result=Bitmap.createBitmap(112,112,Bitmap.Config.ARGB_8888)
+        val result=createBitmap(112,112)
         result.density=android.util.DisplayMetrics.DENSITY_DEFAULT
         val c=Canvas(result)
         val ink=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -412,7 +416,7 @@ fun OwnerLocationMap(
     val uriHandler = LocalUriHandler.current
     var controller by remember(context, owner) { mutableStateOf<OwnerMapController?>(null) }
     var creationFailed by remember(context, owner) { mutableStateOf(false) }
-    var retry by remember(context, owner) { mutableStateOf(0) }
+    var retry by remember(context, owner) { mutableIntStateOf(0) }
     val prefs=remember{context.getSharedPreferences("private_map",Context.MODE_PRIVATE)}
     var layer by remember{mutableStateOf(when{
         prefs.getBoolean("satellite",false)->LayerMode.SPACE
@@ -457,7 +461,7 @@ fun OwnerLocationMap(
                     LayerMode.entries.forEach { item ->
                         DropdownMenuItem(text={Text(item.title)},onClick={
                             layer=item;menu=false
-                            prefs.edit().putBoolean("night",item==LayerMode.NIGHT).putBoolean("satellite",item==LayerMode.SPACE).apply()
+                            prefs.edit { putBoolean("night",item==LayerMode.NIGHT).putBoolean("satellite",item==LayerMode.SPACE) }
                         })
                     }
                 }

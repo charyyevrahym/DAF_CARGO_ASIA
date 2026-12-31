@@ -1,5 +1,6 @@
 package tm.dafcargo.asia
 
+import androidx.core.content.edit
 import android.app.NotificationManager
 import android.content.Context
 import androidx.work.CoroutineWorker
@@ -17,7 +18,7 @@ class LocalAlerts(context:Context,params:WorkerParameters):CoroutineWorker(conte
             work.cancelUniqueWork("cargo_local_check")
             work.cancelUniqueWork("cargo_local_housekeeping")
             context.getSystemService(NotificationManager::class.java).cancel(100)
-            state.edit().putBoolean("cancelled",true).apply()
+            state.edit { putBoolean("cancelled",true) }
         }
     }
 }

@@ -324,7 +324,7 @@ fun ChatPanel(modifier:Modifier=Modifier,onBack:()->Unit={},onSettings:()->Unit=
         if(search)OutlinedTextField(query,{query=it.take(100)},modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp),singleLine=true,
             placeholder={Text("Habarlarda gözle…")})
         val visible=remember(messages,query){if(query.isBlank())messages else messages.filter{it.content().contains(query,true)||it.filename?.contains(query,true)==true}}
-        lazyMessageList(visible,uid,listState,Modifier.weight(1f),::open){selected=it}
+        LazyMessageList(visible,uid,listState,Modifier.weight(1f),::open){selected=it}
         if(recording) {
             val bars=remember(peaks){readVoiceCaption(voiceCaption(peaks.takeLast(32),1))?.second}
             if(bars!=null)Wave(bars)
@@ -440,7 +440,7 @@ fun ChatPanel(modifier:Modifier=Modifier,onBack:()->Unit={},onSettings:()->Unit=
         }}){Text("Aýyr")}},dismissButton={TextButton(onClick={showClear=false}){Text("Ýatyr")}})
 }
 
-@Composable private fun lazyMessageList(messages:List<LocalMessage>,uid:String?,state:androidx.compose.foundation.lazy.LazyListState,modifier:Modifier,open:(LocalMessage)->Unit,actions:(LocalMessage)->Unit){
+@Composable private fun LazyMessageList(messages:List<LocalMessage>,uid:String?,state:androidx.compose.foundation.lazy.LazyListState,modifier:Modifier,open:(LocalMessage)->Unit,actions:(LocalMessage)->Unit){
     LazyColumn(modifier.fillMaxWidth().padding(horizontal=10.dp),
         state=state,verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(vertical=12.dp)){
         if(messages.isEmpty())item{Text("Habar ýok",color=muted,modifier=Modifier.padding(12.dp))}

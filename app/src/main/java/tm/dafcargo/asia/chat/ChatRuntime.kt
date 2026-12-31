@@ -1,5 +1,6 @@
 package tm.dafcargo.asia.chat
 
+import androidx.core.content.edit
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -39,8 +40,8 @@ object ChatRuntime {
         return ChatLink(owner,driver,gen).takeIf{it.peer(uid)!=null&&gen.matches(Regex("[a-f0-9]{64}"))&&!ChatStore.get(ctx).isRevoked(gen)}
     }
     private fun saveLink(ctx:Context,link:ChatLink) {
-        ctx.getSharedPreferences("cargo_chat_binding",Context.MODE_PRIVATE).edit().putString("owner",link.ownerUid).putString("driver",link.driverUid)
-            .putString("gen",link.generation).commit()
+        ctx.getSharedPreferences("cargo_chat_binding",Context.MODE_PRIVATE).edit(commit = true) { putString("owner",link.ownerUid).putString("driver",link.driverUid)
+            .putString("gen",link.generation) }
     }
     internal suspend fun verify(context:Context):ChatLink? = withContext(Dispatchers.IO){
         val ctx=context.applicationContext
@@ -102,7 +103,7 @@ object ChatRuntime {
         // Clear data and queue before any later worker may attempt transmission.
         ChatStore.get(ctx).revoke(generation)
         val p=ctx.getSharedPreferences("cargo_chat_binding",Context.MODE_PRIVATE)
-        if(p.getString("gen",null)==generation)p.edit().clear().commit()
+        if(p.getString("gen",null)==generation)p.edit(commit = true) { clear() }
         if(visibleGeneration==generation)visibleGeneration=null
         ctx.getSystemService(NotificationManager::class.java).cancel(NOTIFY_ID)
         bump()
