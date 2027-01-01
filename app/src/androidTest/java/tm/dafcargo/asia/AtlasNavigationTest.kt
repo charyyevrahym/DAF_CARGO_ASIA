@@ -22,6 +22,14 @@ class AtlasNavigationTest {
         compose.onNodeWithTag("atlas_edit_truck").performClick()
         compose.onNodeWithTag("atlas_truck_sheet").assertExists()
     }
+    @Test fun navigatorOverviewHasNoInventedGps(){
+        compose.onNodeWithTag("vehicle_sheet").assertIsDisplayed()
+        compose.onNodeWithText("Tizlik").assertIsDisplayed()
+        compose.onNodeWithText("Geçilen ýol").assertIsDisplayed()
+        compose.onNodeWithText("Soňky GPS: —").assertIsDisplayed()
+        compose.onNodeWithText("Çat aç").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("atlas_nav_CHAT").assertIsSelected()
+    }
     @Test fun chatAndFinanceRemainAccessible(){
         compose.onNodeWithTag("atlas_nav_CHAT").performClick()
         compose.onNodeWithTag("atlas_nav_COST").performClick()

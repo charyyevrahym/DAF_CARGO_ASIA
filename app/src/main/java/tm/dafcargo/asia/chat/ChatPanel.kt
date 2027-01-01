@@ -17,7 +17,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -48,6 +48,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.*
@@ -60,12 +65,13 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val mint=Color(0xFF49DFAA)
+private val mint=Color(0xFF65DDB4)
 private val panel=Color(0xFF181E22)
 private val ownBubble=Color(0xFF1D493A)
 private val muted=Color(0xFFA1AFB6)
 private val gold=Color(0xFFEDC27A)
 private fun stamp(ms:Long)=runCatching{Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))}.getOrDefault("—")
+private fun dayStamp(ms:Long)=runCatching{Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}.getOrDefault("—")
 private fun timeReceipt(r:Receipt)=when(r){
     Receipt.QUEUED->"Nobatda";Receipt.SENT->"Iberildi"
     Receipt.DELIVERED->"Gowuşdy";Receipt.READ->"Okaldy"
@@ -275,23 +281,23 @@ fun ChatPanel(modifier:Modifier=Modifier,onBack:()->Unit={},onSettings:()->Unit=
             }
         }
     }
-    Column(modifier.fillMaxSize().imePadding().background(Brush.verticalGradient(listOf(Color(0xFF101D26),Color(0xFF0B1117)))),verticalArrangement=Arrangement.spacedBy(4.dp)){
-        Row(Modifier.fillMaxWidth().background(Color(0xFF151F29)).padding(horizontal=6.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+    Column(modifier.fillMaxSize().imePadding().background(Brush.verticalGradient(listOf(Color(0xFF142632),Color(0xFF12242F)))),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        Row(Modifier.fillMaxWidth().background(Color(0xFF223640)).padding(horizontal=6.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
             IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Filled.ArrowBack,"Karta dolan")}
             val peer=if(driverMode)Person.OWNER else Person.DRIVER
             if(link!=null)Avatar(peer)
             Column(Modifier.weight(1f).padding(start=9.dp)){
-                Text(if(link==null)"Çat" else peer.label(ctx),maxLines=1,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                Text(if(link==null)"Çat" else peer.label(ctx),maxLines=1,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                 val seen=presence?.takeIf{!it.fromCache&&it.error==null}?.lastSeenAtMillis
                 val online=network.reading.validated&&feedOnline&&seen!=null&&maxOf(now,System.currentTimeMillis())-seen in 0..180_000
                 if(link!=null)Text(if(online)"Ulgamda"else if(seen!=null)"Soňky işjeňlik: "+stamp(seen)else "Ýagdaý tassyklanmady",color=if(online)mint else muted,style=MaterialTheme.typography.labelSmall)
             }
-            IconButton(onClick=onSettings,modifier=Modifier.testTag("private_settings")){Icon(Icons.Default.Settings,"Sazlamalar")}
+            if(link==null)IconButton(onClick=onSettings,modifier=Modifier.testTag("private_settings")){Icon(Icons.Default.Settings,"Sazlamalar")}
             if(link!=null)IconButton(onClick={search=!search;if(search)limit=ChatLimits.MAX_HISTORY else query=""},enabled=safe){Icon(Icons.Filled.Search,"Habar gözlegi")}
             if(cloud.configured)Box{
                 IconButton(onClick={menu=true}){Icon(Icons.Filled.MoreVert,"Çat menýusy")}
                 DropdownMenu(menu,{menu=false}){
-
+                    DropdownMenuItem(text={Text("Sazlamalar")},onClick={menu=false;onSettings()})
                     DropdownMenuItem(text={Text("Täzele")},onClick={menu=false;scope.launch{
                         try{link=ChatRuntime.verify(ctx);ChatRuntime.schedule(ctx);error=null}catch(_:Exception){notifyError("Internet ýok.")}
                     }})
@@ -318,9 +324,9 @@ fun ChatPanel(modifier:Modifier=Modifier,onBack:()->Unit={},onSettings:()->Unit=
             }
             return@Column
         }
-        if(driverMode) Text("Ulag sürýän wagty telefony ulanmaň.",
-            color=gold,modifier=Modifier.padding(horizontal=14.dp),style=MaterialTheme.typography.labelSmall)
+        if(driverMode)Text("Ulag sürýän wagty telefony ulanmaň.",color=gold,modifier=Modifier.padding(horizontal=14.dp),style=MaterialTheme.typography.labelSmall)
         if(!safe) return@Column
+        Text("Diňe birleşdirilen eýe we sürüji",color=muted,style=MaterialTheme.typography.labelSmall,modifier=Modifier.align(Alignment.CenterHorizontally))
         if(search)OutlinedTextField(query,{query=it.take(100)},modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp),singleLine=true,
             placeholder={Text("Habarlarda gözle…")})
         val visible=remember(messages,query){if(query.isBlank())messages else messages.filter{it.content().contains(query,true)||it.filename?.contains(query,true)==true}}
@@ -344,12 +350,17 @@ fun ChatPanel(modifier:Modifier=Modifier,onBack:()->Unit={},onSettings:()->Unit=
             TextButton(onClick={reply=null}){Text("×")}
         }}
         val body=if(reply==null)text.trim() else "↪ "+reply+"\n"+text.trim()
-        Row(Modifier.fillMaxWidth().background(Color(0xFF151F29)).padding(horizontal=6.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
-            if(!recording&&media==null)FilledTonalIconButton(onClick={showAttach=true},modifier=Modifier.size(48.dp)){
+        Row(Modifier.fillMaxWidth().background(Color(0xFF223640)).padding(horizontal=6.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
+            if(!recording&&media==null)IconButton(onClick={showAttach=true},modifier=Modifier.size(48.dp)){
                 Icon(ImageVector.vectorResource(R.drawable.ic_attach),"Paýlaş")
             }
-            OutlinedTextField(text,{text=it.take(ChatLimits.MAX_TEXT)},enabled=!posting&&!recording,modifier=Modifier.weight(1f),maxLines=3,
-                placeholder={Text("Habar ýaz…",maxLines=1)},shape=RoundedCornerShape(28.dp))
+            BasicTextField(text,{text=it.take(ChatLimits.MAX_TEXT)},enabled=!posting&&!recording,
+                modifier=Modifier.weight(1f).heightIn(min=48.dp).background(Color(0xFF304650),RoundedCornerShape(25.dp)),
+                textStyle=MaterialTheme.typography.bodyMedium.copy(color=Color.White),cursorBrush=SolidColor(mint),maxLines=3,
+                decorationBox={inner->Box(Modifier.padding(horizontal=14.dp,vertical=12.dp),contentAlignment=Alignment.CenterStart){
+                    if(text.isEmpty())Text("Habar ýaz…",color=muted,style=MaterialTheme.typography.bodyMedium)
+                    inner()
+                }})
             if(media==null&&(recording||text.isBlank()))FilledTonalIconButton(onClick={
                 if(recording){media=voice.finish();recording=false}
                 else if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)mic.launch(Manifest.permission.RECORD_AUDIO)
@@ -440,14 +451,37 @@ fun ChatPanel(modifier:Modifier=Modifier,onBack:()->Unit={},onSettings:()->Unit=
         }}){Text("Aýyr")}},dismissButton={TextButton(onClick={showClear=false}){Text("Ýatyr")}})
 }
 
+private fun Modifier.navigatorPattern()=drawWithCache {
+    val step=54.dp.toPx()
+    val r=9.dp.toPx()
+    val path=Path()
+    var row=0
+    var y=step/2
+    while(y<size.height+step){
+        var x=step/2+(row%2)*step/2
+        while(x<size.width+step){
+            path.moveTo(x,y-r);path.lineTo(x+r,y);path.lineTo(x,y+r);path.lineTo(x-r,y);path.close()
+            x+=step
+        }
+        y+=step;row++
+    }
+    onDrawBehind{drawPath(path,Color(0x143F7180),style=Stroke(1.dp.toPx()))}
+}
+
 @Composable private fun LazyMessageList(messages:List<LocalMessage>,uid:String?,state:androidx.compose.foundation.lazy.LazyListState,modifier:Modifier,open:(LocalMessage)->Unit,actions:(LocalMessage)->Unit){
-    LazyColumn(modifier.fillMaxWidth().padding(horizontal=10.dp),
-        state=state,verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(vertical=12.dp)){
+    LazyColumn(modifier.fillMaxWidth().navigatorPattern(),
+        state=state,verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(horizontal=12.dp,vertical=12.dp)){
         if(messages.isEmpty())item{Text("Habar ýok",color=muted,modifier=Modifier.padding(12.dp))}
-        items(messages,key={it.id}){m->
+        itemsIndexed(messages,key={_,m->m.id}){index,m->
             val own=m.senderUid==uid
+            val date=dayStamp(m.serverAt?:m.createdAt)
+            if(index==0||dayStamp(messages[index-1].serverAt?:messages[index-1].createdAt)!=date){
+                Box(Modifier.fillMaxWidth().padding(vertical=4.dp),contentAlignment=Alignment.Center){
+                    Text(date,Modifier.background(Color(0xFF29404C),CircleShape).padding(horizontal=12.dp,vertical=5.dp),color=muted,style=MaterialTheme.typography.labelSmall)
+                }
+            }
             Box(Modifier.fillMaxWidth(),contentAlignment=if(own)Alignment.CenterEnd else Alignment.CenterStart){
-                Column(Modifier.widthIn(min=90.dp,max=305.dp).clickable{actions(m)}.background(if(own)Color(0xFF194E46) else Color(0xFF202F3C),
+                Column(Modifier.widthIn(min=90.dp,max=305.dp).clickable{actions(m)}.background(if(own)Color(0xFF285F50) else Color(0xFF293F4C),
                     RoundedCornerShape(topStart=15.dp,topEnd=15.dp,bottomStart=if(own)15.dp else 3.dp,bottomEnd=if(own)3.dp else 15.dp)).padding(10.dp)){
                     when(m.kind){
                         MessageKind.TEXT,MessageKind.FREIGHT->{
@@ -470,7 +504,7 @@ fun ChatPanel(modifier:Modifier=Modifier,onBack:()->Unit={},onSettings:()->Unit=
                     }
                     Row(Modifier.align(Alignment.End),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
                         Text("•••",modifier=Modifier.clickable{actions(m)}.padding(horizontal=8.dp,vertical=4.dp),color=muted,style=MaterialTheme.typography.labelMedium)
-                        Text(stamp(m.serverAt?:m.createdAt),color=muted,style=MaterialTheme.typography.labelSmall)
+                        Text(stamp(m.serverAt?:m.createdAt).substringAfter(' '),color=muted,style=MaterialTheme.typography.labelSmall)
                         if(own)Text(when(m.receipt){Receipt.QUEUED->"◷";Receipt.SENT->"✓";Receipt.DELIVERED,Receipt.READ->"✓✓";Receipt.FAILED->"Iberilmedi"},modifier=Modifier.semantics{contentDescription=timeReceipt(m.receipt)},color=if(m.receipt==Receipt.READ)mint else muted,style=MaterialTheme.typography.labelSmall)
                     }
                 }

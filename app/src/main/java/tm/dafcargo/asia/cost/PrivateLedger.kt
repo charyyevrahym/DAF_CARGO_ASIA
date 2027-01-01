@@ -121,7 +121,7 @@ internal class LedgerStore(context:Context, name:String="cargo-ledger.db"):SQLit
 }
 private val ledgerMint=Color(0xFF65DFB5)
 private val ledgerMuted=Color(0xFFA9BCB5)
-private val ledgerPanel=Color(0xFF16212B)
+private val ledgerPanel=Color(0xFF1E2D32)
 private fun fmt(v:BigDecimal)=v.setScale(2,RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -157,7 +157,7 @@ fun PrivateLedgerPanel(modifier:Modifier=Modifier,defaultCurrency:String="USD",o
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 Column(Modifier.weight(1f)){
                     Text("Hasap",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-
+                    Text("Ulagyň maliýe hasabaty",color=ledgerMuted,style=MaterialTheme.typography.labelSmall)
                 }
                 Box{OutlinedButton(onClick={chooseCurrency=true},contentPadding=PaddingValues(horizontal=10.dp)){Text(currency+" ▾")}
                     DropdownMenu(chooseCurrency,{chooseCurrency=false}){ledgerCurrencies.forEach{c->DropdownMenuItem(text={Text(c)},onClick={trip="";currency=c;chooseCurrency=false})}}}
@@ -179,10 +179,15 @@ fun PrivateLedgerPanel(modifier:Modifier=Modifier,defaultCurrency:String="USD",o
             Text(if(year)date.year.toString() else date.toString().take(7),fontWeight=FontWeight.SemiBold)
             TextButton(onClick={date=if(year)date.plusYears(1)else date.plusMonths(1)}){Text("›")}
         }}
-        item{Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF155047),Color(0xFF16343B),Color(0xFF182932))),RoundedCornerShape(26.dp)).padding(18.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
+        item{Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF24493C),Color(0xFF234137),Color(0xFF20352F))),RoundedCornerShape(18.dp)).border(1.dp,Color(0xFF3F5E50),RoundedCornerShape(18.dp)).padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
             Text("Arassa peýda",color=ledgerMuted)
             Text(if(ready)fmt(totals.net)+" "+currency else "—",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,color=if(totals.net.signum()<0)Color(0xFFFFBAA8)else Color(0xFFF4FFF7))
-            Text("Peýda paýy"+" · "+(totals.margin?.let{fmt(it)+"%"}?:"—"),color=ledgerMuted,style=MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Text("Peýda paýy · "+(totals.margin?.let{fmt(it)+"%"}?:"—"),color=ledgerMuted,style=MaterialTheme.typography.bodySmall)
+                totals.margin?.takeIf{ready&&it.signum()>=0}?.let{margin->
+                    LinearProgressIndicator(progress={margin.toFloat().div(100).coerceIn(0f,1f)},modifier=Modifier.weight(1f).height(5.dp),color=ledgerMint)
+                }
+            }
             HorizontalDivider(color=Color(0xFF46665A))
             Row(Modifier.fillMaxWidth()){
                 Column(Modifier.weight(1f)){Text("Girdeji",color=ledgerMuted);Text(if(ready)fmt(totals.income)else "—",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)}
@@ -190,8 +195,8 @@ fun PrivateLedgerPanel(modifier:Modifier=Modifier,defaultCurrency:String="USD",o
             }
         }}
         item{Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
-            Button(onClick={add=true},enabled=ready,modifier=Modifier.weight(1f)){Text("+ "+"Girdeji")}
-            OutlinedButton(onClick={add=false},enabled=ready,modifier=Modifier.weight(1f)){Text("− "+"Çykdajy")}
+            Button(onClick={add=true},enabled=ready,modifier=Modifier.weight(1f).heightIn(min=48.dp),shape=RoundedCornerShape(12.dp)){Text("+ Girdeji goş")}
+            FilledTonalButton(onClick={add=false},enabled=ready,modifier=Modifier.weight(1f).heightIn(min=48.dp),shape=RoundedCornerShape(12.dp)){Text("− Çykdajy goş")}
         }}
         item{Column(Modifier.fillMaxWidth().background(ledgerPanel,RoundedCornerShape(20.dp)).padding(15.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Çykdajylar",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
@@ -204,10 +209,13 @@ fun PrivateLedgerPanel(modifier:Modifier=Modifier,defaultCurrency:String="USD",o
                 LinearProgressIndicator(progress={if(totals.expense.signum()>0)sum.divide(totals.expense,4,RoundingMode.HALF_UP).toFloat().coerceIn(0f,1f)else 0f},modifier=Modifier.fillMaxWidth(),color=ledgerMint)
             }
         }}
-        item{Text("Ýazgylar",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)}
+        item{Text("Soňky ýazgylar",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)}
         if(filtered.isEmpty())item{Text("Bu döwürde ýazgy ýok",color=ledgerMuted)}
         items(filtered,key={it.id}){e->
-            Row(Modifier.fillMaxWidth().clickable{editing=e;add=e.category.income}.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+            Row(Modifier.fillMaxWidth().background(ledgerPanel,RoundedCornerShape(14.dp)).clickable{editing=e;add=e.category.income}.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+                Box(Modifier.padding(end=10.dp).size(36.dp).background(Color(0xFF30483F),RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center){
+                    Text(if(e.category.income)"↗" else "↘",color=if(e.category.income)ledgerMint else Color(0xFFFFBBAB),fontWeight=FontWeight.Bold)
+                }
                 Column(Modifier.weight(1f)){Text(e.category.tk,fontWeight=FontWeight.SemiBold);Text(listOfNotNull(e.date.toString(),e.trip.ifBlank{null},e.litres?.let{fmt(it)+" l"},e.note.ifBlank{null}).joinToString(" · "),color=ledgerMuted,style=MaterialTheme.typography.bodySmall)}
                 Text((if(e.category.income)"+ " else "− ")+fmt(e.amount),color=if(e.category.income)ledgerMint else Color(0xFFFFBBAB),fontWeight=FontWeight.Bold)
                 Icon(Icons.Default.Edit,"Üýtget",Modifier.padding(start=10.dp).size(18.dp),tint=ledgerMuted)

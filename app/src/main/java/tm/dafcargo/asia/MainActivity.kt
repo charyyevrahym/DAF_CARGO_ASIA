@@ -58,11 +58,11 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val Bg=Color(0xFF0B1117)
-private val Panel=Color(0xFF151E27)
-private val Raised=Color(0xFF232B30)
-private val Border=Color(0xFF2C363C)
-private val Mint=Color(0xFF63E7C1)
+private val Bg=Color(0xFF10191C)
+private val Panel=Color(0xFF1E2A2E)
+private val Raised=Color(0xFF28363B)
+private val Border=Color(0xFF34464A)
+private val Mint=Color(0xFF65DDB4)
 private val Gold=Color(0xFFEDC27A)
 private val Text=Color(0xFFF2F6F7)
 private val Muted=Color(0xFFA1AFB6)
@@ -111,11 +111,11 @@ class MainActivity:ComponentActivity(){
         Triple(Page.CHAT,ImageVector.vectorResource(R.drawable.ic_chat),"Çat"),
         Triple(Page.COST,ImageVector.vectorResource(R.drawable.ic_calculate),"Hasap"))
     Scaffold(containerColor=Bg,snackbarHost={SnackbarHost(snackbar)},contentWindowInsets=WindowInsets.safeDrawing,bottomBar={
-        if(!WindowInsets.isImeVisible&&page!=Page.SETTINGS&&page!=Page.CALCULATOR&&!(page==Page.GPS&&expandedMap)) NavigationBar(containerColor=Color(0xFF121C25),tonalElevation=0.dp){
+        if(!WindowInsets.isImeVisible&&page!=Page.SETTINGS&&page!=Page.CALCULATOR&&!(page==Page.GPS&&expandedMap)) NavigationBar(containerColor=Color(0xFF1D2D34),tonalElevation=0.dp){
             navs.forEach{(p,icon,name)->
                 NavigationBarItem(modifier=Modifier.testTag("atlas_nav_"+p.name),selected=page==p,onClick={page=p},
                     icon={Icon(icon,null)},label={Text(name,maxLines=1,style=MaterialTheme.typography.labelMedium)},
-                    colors=NavigationBarItemDefaults.colors(indicatorColor=Color(0xFF1A443F),selectedIconColor=Mint,selectedTextColor=Mint,unselectedIconColor=Muted,unselectedTextColor=Muted))
+                    colors=NavigationBarItemDefaults.colors(indicatorColor=Color(0xFF305C49),selectedIconColor=Mint,selectedTextColor=Mint,unselectedIconColor=Muted,unselectedTextColor=Muted))
             }
         }
     }){pad->
@@ -134,7 +134,7 @@ class MainActivity:ComponentActivity(){
                 CostPage(profile,Modifier.weight(1f))
             }
             Page.SETTINGS->Column(m){
-                Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={page=previous}){Text("‹ "+"Yza")};Text("Sazlamalar",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)}
+                Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={page=previous}){Text("‹ "+"Yza")};Column { Text("Sazlamalar",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold); Text("Ulag, baglanyşyk we programma",color=Muted,style=MaterialTheme.typography.labelSmall) }}
                 ProfilePage(profile,Modifier.weight(1f),onGps={gpsControls=true;page=Page.GPS},onFinance={page=Page.COST},onChat={page=Page.CHAT}){p->
                     profile=p;store.save(p);scope.launch{snackbar.showSnackbar("Ulag sazlandy")}
                 }
@@ -145,7 +145,7 @@ class MainActivity:ComponentActivity(){
 
 @Composable private fun Title(t:String,modifier:Modifier=Modifier){Text(t,modifier,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)}
 @Composable private fun Section(tone:Color=Panel,content:@Composable ColumnScope.()->Unit){
-    Column(Modifier.fillMaxWidth().background(tone,RoundedCornerShape(22.dp)).padding(16.dp),
+    Column(Modifier.fillMaxWidth().background(tone,RoundedCornerShape(16.dp)).border(1.dp,Border,RoundedCornerShape(16.dp)).padding(12.dp),
         verticalArrangement=Arrangement.spacedBy(9.dp),content=content)
 }
 @Composable private fun Field(label:String,value:String,modifier:Modifier=Modifier,placeholder:String="",changed:(String)->Unit){
@@ -254,7 +254,7 @@ class MainActivity:ComponentActivity(){
     var p by remember(profile){mutableStateOf(profile)}
     val ctx=LocalContext.current
     val prefs=remember{ctx.getSharedPreferences("private_map",android.content.Context.MODE_PRIVATE)}
-    var night by remember{mutableStateOf(prefs.getBoolean("night",true)&&!prefs.getBoolean("satellite",false))}
+    var night by remember{mutableStateOf(prefs.getBoolean("night",false)&&!prefs.getBoolean("satellite",false))}
     fun androidSettings(intent:Intent){runCatching{ctx.startActivity(intent)}.onFailure{android.widget.Toast.makeText(ctx,"Sazlamalar açylmady",android.widget.Toast.LENGTH_SHORT).show()}}
     val legal=p.truck.length<=80&&p.registration.length<=40&&
         (p.maxTons.isBlank()||positiveDecimal(p.maxTons)!=null)&&
@@ -262,7 +262,7 @@ class MainActivity:ComponentActivity(){
         (p.fuelPrice.isBlank()||nonnegativeDecimal(p.fuelPrice)!=null)&&
         (p.toll.isBlank()||nonnegativeDecimal(p.toll)!=null)
     LazyColumn(modifier.fillMaxSize().testTag("private_settings_list"),contentPadding=PaddingValues(horizontal=15.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        item{Section(Color(0xFF173832)){
+        item{Section(Color(0xFF24473A)){
             Row(verticalAlignment=Alignment.CenterVertically){
                 Box(Modifier.size(54.dp).background(Color(0xFF396754),RoundedCornerShape(17.dp)),contentAlignment=Alignment.Center){Icon(ImageVector.vectorResource(R.drawable.ic_truck),null,tint=Mint,modifier=Modifier.size(30.dp))}
                 Column(Modifier.weight(1f).padding(start=12.dp)){
@@ -275,6 +275,9 @@ class MainActivity:ComponentActivity(){
         }}
         item{Text("Hasap we birleşme",color=Muted,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.labelLarge)}
         item{Section{
+            val owner=remember{ctx.getSharedPreferences("cargo_gps_ui",android.content.Context.MODE_PRIVATE).getString("mode","driver")=="owner"}
+            SettingLink(Icons.Filled.Person,"Ulanyş režimi",if(owner)"Ulag eýesi" else "Sürüji",onGps)
+            HorizontalDivider(color=Border)
             ProfileSettings()
             HorizontalDivider(color=Border)
             SettingLink(ImageVector.vectorResource(R.drawable.ic_gps),"Eýe – sürüji","Howpsuz birleşme we GPS razylygy",onGps)
@@ -309,7 +312,7 @@ class MainActivity:ComponentActivity(){
         }}
         item{Column(Modifier.fillMaxWidth().padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally){
             Text("DAF CARGO ASIA",fontWeight=FontWeight.Bold,color=Muted)
-            Text("2026 · 0.8.0",style=MaterialTheme.typography.labelSmall,color=Muted)
+            Text("NAVIGATOR V5 · 0.8.1",style=MaterialTheme.typography.labelSmall,color=Muted)
         }}
     }
     if(edit)ModalBottomSheet(onDismissRequest={edit=false},containerColor=Panel,modifier=Modifier.testTag("atlas_truck_sheet")){
@@ -334,7 +337,7 @@ class MainActivity:ComponentActivity(){
     }
 }
 @Composable private fun SettingLink(icon:ImageVector,title:String,detail:String,onClick:()->Unit){
-    Row(Modifier.fillMaxWidth().clickable(onClick=onClick).padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+    Row(Modifier.fillMaxWidth().clickable(onClick=onClick).padding(vertical=5.dp).heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
         SettingIcon(icon)
         Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.bodyMedium);Text(detail,color=Muted,style=MaterialTheme.typography.bodySmall)}
         Text("›",color=Muted,style=MaterialTheme.typography.titleLarge)

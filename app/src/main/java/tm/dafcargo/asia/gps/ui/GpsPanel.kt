@@ -108,11 +108,11 @@ private class GpsUiStore(context:Context){
         }
     }
 }
-private val mint=Color(0xFF49DFAA)
+private val mint=Color(0xFF65DDB4)
 private val gold=Color(0xFFEDC27A)
 private val red=Color(0xFFF0A29B)
 private val muted=Color(0xFFA1AFB6)
-private val panel=Color(0xFF181E22)
+private val panel=Color(0xFF1E2D32)
 private val edge=Color(0xFF2C363C)
 
 @Composable private fun CardBox(tone:Color=panel,content:@Composable ColumnScope.()->Unit){
@@ -139,6 +139,13 @@ private fun elapsed(ms:Long?,now:Long):String {
     val secs=(now-ms)/1000
     return if(secs<60)"$secs "+"sek" else if(secs<3600)"${secs/60} "+"min"
     else "${secs/3600} "+"sag"+" ${secs%3600/60} "+"min"
+}
+@Composable private fun NavigatorMetric(label:String,value:String,unit:String,modifier:Modifier,color:Color=Color.White){
+    Column(modifier){
+        Text(label,color=muted,style=MaterialTheme.typography.labelSmall,maxLines=1)
+        Text(value,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge,color=color,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if(unit.isNotEmpty())Text(unit,color=muted,style=MaterialTheme.typography.labelSmall)
+    }
 }
 private fun copy(context:Context,label:String,value:String){context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label,value))}
 
@@ -284,37 +291,75 @@ fun GpsPanel(modifier:Modifier=Modifier,onChat:()->Unit={},onSettings:()->Unit={
             else->"GPS açyk"
         }
         val accent=if(mapFresh&&validMap)mint else gold
-        Box(modifier.fillMaxSize().background(Color(0xFF101921))){
+        BoxWithConstraints(modifier.fillMaxSize().background(Color(0xFF10191C))){
+            val compact=maxHeight<480.dp
             Column(Modifier.fillMaxSize()){
                 Box(Modifier.weight(1f)){
                     key(network.revision,ownerMode,historyPair?.generation){
                         OwnerLocationMap(point?.lat,point?.lon,Modifier.fillMaxSize(),
                             course=direction.takeIf{mapFresh},routeJson=if(validMap)trackJson else observedRouteJson(emptyList()),
-                            large=true,expanded=fullMap,onExpand={fullMap=!fullMap})
+                            large=true,expanded=fullMap,onExpand={fullMap=!fullMap},
+                            controlsTop=if(fullMap)10.dp else 72.dp)
                     }
-                    if(!fullMap)FilledTonalIconButton(onClick=onSettings,modifier=Modifier.align(Alignment.TopEnd).padding(10.dp).testTag("private_settings")){
-                        Icon(Icons.Default.Settings,"Sazlamalar")
-                    }
-                    if(fullMap)Surface(Modifier.align(Alignment.BottomCenter).padding(bottom=52.dp),shape=CircleShape,color=panel){
+                    if(!fullMap){
+                        Surface(Modifier.fillMaxWidth().padding(10.dp).align(Alignment.TopCenter),
+                            shape=RoundedCornerShape(15.dp),color=Color(0xF2213439)){
+                            Row(Modifier.padding(horizontal=7.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+                                Box(Modifier.size(40.dp).background(Color(0xFF305B49),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
+                                    Icon(ImageVector.vectorResource(R.drawable.ic_truck),null,tint=mint)
+                                }
+                                Column(Modifier.weight(1f).padding(start=8.dp)){
+                                    Text(truckName,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    Text(if(ownerMode)"Ulagyň ýerleşýän ýeri" else "Iş sapary",color=muted,style=MaterialTheme.typography.labelSmall,maxLines=1)
+                                }
+                                TextButton(onClick={showControl=true},modifier=Modifier.testTag("gps_controls"),contentPadding=PaddingValues(horizontal=6.dp)){
+                                    Text(if(ownerMode)"Eýesi" else "Sürüji",color=Color.White,maxLines=1)
+                                }
+                                IconButton(onClick=onSettings,modifier=Modifier.testTag("private_settings")){Icon(Icons.Default.Settings,"Sazlamalar",tint=Color.White)}
+                            }
+                        }
+                        Box(Modifier.align(Alignment.TopStart).padding(start=10.dp,top=125.dp)){
+                            Surface(color=Color(0xF2213439),shape=CircleShape){ Text(label,Modifier.padding(horizontal=11.dp,vertical=7.dp),color=accent,style=MaterialTheme.typography.labelSmall) }
+                        }
+                    }else Surface(Modifier.align(Alignment.BottomCenter).padding(bottom=52.dp),shape=CircleShape,color=panel){
                         Text(label,Modifier.padding(horizontal=14.dp,vertical=8.dp),color=accent,style=MaterialTheme.typography.labelLarge)
                     }
                 }
-                if(!fullMap)Surface(onClick={sheet=true},modifier=Modifier.fillMaxWidth().testTag("vehicle_sheet"),color=Color(0xFF15212A),
-                    shape=RoundedCornerShape(topStart=26.dp,topEnd=26.dp)){
-                    Column(Modifier.padding(horizontal=18.dp,vertical=10.dp)){
-                        Box(Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(4.dp).background(muted.copy(alpha=.5f),CircleShape))
-                        Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                            Box(Modifier.size(48.dp).background(Color(0xFF21413F),RoundedCornerShape(16.dp)),contentAlignment=Alignment.Center){
+                if(!fullMap)Surface(modifier=Modifier.fillMaxWidth(),color=panel,
+                    shape=RoundedCornerShape(topStart=22.dp,topEnd=22.dp)){
+                    Column(Modifier.padding(horizontal=14.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
+                        Box(Modifier.align(Alignment.CenterHorizontally).width(34.dp).height(4.dp).background(muted.copy(alpha=.45f),CircleShape))
+                        Row(Modifier.fillMaxWidth().testTag("vehicle_sheet").clickable{sheet=true}.heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                            Box(Modifier.size(40.dp).background(Color(0xFF305447),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
                                 Icon(ImageVector.vectorResource(R.drawable.ic_truck),null,tint=mint)
                             }
                             Column(Modifier.weight(1f)){
-                                Text(truckName,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,maxLines=1)
-                                Text(label,color=accent,style=MaterialTheme.typography.bodySmall)
+                                Text(truckName,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(registration.ifBlank{"Şahsy ulag"},color=muted,style=MaterialTheme.typography.labelSmall,maxLines=1)
                             }
-                            if(validMap&&mapFresh&&mapSpeed!=null) Text(number(mapSpeed,0)+" km/sag",color=mint,fontWeight=FontWeight.Bold)
-                            IconButton(onClick={showControl=true},modifier=Modifier.testTag("gps_controls")){
-                                Icon(Icons.Default.Person,"Eýe we sürüji")
+                            Pill(label,accent)
+                        }
+                        if(!compact){
+                            HorizontalDivider(color=edge)
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                                NavigatorMetric("Tizlik",if(validMap&&mapFresh)number(mapSpeed,0)else "—","km/sag",Modifier.weight(1f),mint)
+                                NavigatorMetric("Geçilen ýol",if(validMap)mapDistance?.let{number(it/1000.0,1)}?:"—" else "—","km",Modifier.weight(1f))
+                                NavigatorMetric("Duralga",if(validMap)elapsed(mapStop,mapTime?:now)else "—","",Modifier.weight(1f))
                             }
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                Text("Soňky GPS: "+if(validMap)stamp(mapTime)else "—",color=muted,style=MaterialTheme.typography.labelSmall,modifier=Modifier.weight(1f))
+                                Text(if(network.reading.validated)"Internet bar" else "Internet ýok",color=if(network.reading.validated)mint else gold,style=MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            FilledTonalButton(onClick={if(ownerMode)showHistory=true else showControl=true},modifier=Modifier.weight(1f),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(8.dp)){
+                                Text(if(ownerMode)"Ýol taryhy" else "Sapary sazla")
+                            }
+                            Button(onClick=onChat,modifier=Modifier.weight(1f),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(8.dp)){Text("Çat aç")}
+                        }
+                        if(!compact&&!ownerMode&&status.sharing)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            OutlinedButton(onClick={tracker.pause();consent=false},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("GPS-i öçür")}
+                            OutlinedButton(onClick={tracker.finish();consent=false},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Sapary tamamla")}
                         }
                     }
                 }

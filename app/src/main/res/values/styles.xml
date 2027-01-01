@@ -1,9 +1,9 @@
 <resources>
     <style name="Theme.DafCargo" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowBackground">#0B1117</item>
-        <item name="android:statusBarColor">#0B1117</item>
-        <item name="android:navigationBarColor">#0B1117</item>
+        <item name="android:windowBackground">#10191C</item>
+        <item name="android:statusBarColor">#10191C</item>
+        <item name="android:navigationBarColor">#10191C</item>
         <item name="android:fontFamily">sans</item>
     </style>
 </resources>

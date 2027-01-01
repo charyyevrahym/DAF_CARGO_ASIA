@@ -408,7 +408,8 @@ fun OwnerLocationMap(
     routeJson:String="""{"type":"FeatureCollection","features":[]}""",
     large:Boolean=false,
     expanded:Boolean=false,
-    onExpand:(()->Unit)?=null
+    onExpand:(()->Unit)?=null,
+    controlsTop:androidx.compose.ui.unit.Dp=10.dp
 ) {
     val location=if(lat!=null&&lon!=null)RealPoint(lat,lon,course).takeIf{it.validForMap} else null
     val context = LocalContext.current
@@ -420,10 +421,9 @@ fun OwnerLocationMap(
     val prefs=remember{context.getSharedPreferences("private_map",Context.MODE_PRIVATE)}
     var layer by remember{mutableStateOf(when{
         prefs.getBoolean("satellite",false)->LayerMode.SPACE
-        prefs.getBoolean("night",true)->LayerMode.NIGHT
+        prefs.getBoolean("night",false)->LayerMode.NIGHT
         else->LayerMode.DAY
     })}
-    var menu by remember{mutableStateOf(false)}
     DisposableEffect(context, owner, retry) {
         val instance = try {
             OwnerMapController(context, location,layer)
@@ -453,30 +453,30 @@ fun OwnerLocationMap(
         val current=controller
         if(current!=null){
             key(current){AndroidView(factory={current.view},modifier=Modifier.fillMaxSize())}
-            Box(Modifier.align(Alignment.TopStart).padding(10.dp)){
-                FilledTonalButton(onClick={menu=true}){
-                    Text(layer.title);Icon(Icons.Default.ArrowDropDown,"Karta görnüşi")
-                }
-                DropdownMenu(menu,{menu=false}){
+            Surface(Modifier.align(Alignment.TopStart).padding(start=10.dp,top=controlsTop),shape=RoundedCornerShape(12.dp),color=Color(0xF2213439)){
+                Row(Modifier.padding(3.dp),horizontalArrangement=Arrangement.spacedBy(2.dp)){
                     LayerMode.entries.forEach { item ->
-                        DropdownMenuItem(text={Text(item.title)},onClick={
-                            layer=item;menu=false
+                        TextButton(onClick={
+                            layer=item
                             prefs.edit { putBoolean("night",item==LayerMode.NIGHT).putBoolean("satellite",item==LayerMode.SPACE) }
-                        })
+                        },modifier=Modifier.heightIn(min=44.dp).semantics{selected=layer==item}.background(if(layer==item)Color(0xFF3A6050)else Color.Transparent,RoundedCornerShape(9.dp)),
+                            contentPadding=PaddingValues(horizontal=7.dp,vertical=3.dp)){
+                            Text(item.title,color=if(layer==item)Color(0xFFB7F6DF)else Color.White,style=MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
-            Column(Modifier.align(Alignment.CenterEnd).padding(top=64.dp,end=10.dp,bottom=8.dp).verticalScroll(rememberScrollState()),
+            Column(Modifier.align(Alignment.CenterEnd).padding(top=controlsTop+52.dp,end=10.dp,bottom=8.dp).verticalScroll(rememberScrollState()),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
-                if(onExpand!=null)FilledTonalIconButton(onClick=onExpand){
+                if(onExpand!=null)FilledTonalIconButton(colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=Color(0xF2213439),contentColor=Color.White),onClick=onExpand){
                     Icon(if(expanded)Icons.Default.Close else ImageVector.vectorResource(R.drawable.ic_expand),"Ekrany üýtget")
                 }
-                FilledTonalIconButton(onClick={current.changeCamera(true)}){
+                FilledTonalIconButton(colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=Color(0xF2213439),contentColor=Color.White),onClick={current.changeCamera(true)}){
                     Icon(ImageVector.vectorResource(R.drawable.ic_compass),"Demirgazyga öwür",Modifier.rotate(-current.bearing),tint=Color.Unspecified)
                 }
-                FilledTonalIconButton(onClick={current.changeCamera(false)}){Text(if(current.pitch)"2D" else "3D",fontWeight=FontWeight.Bold)}
-                FilledTonalIconButton(onClick={current.zoom(1.0)}){Icon(Icons.Filled.Add,"Ulalt")}
-                FilledTonalIconButton(onClick={current.zoom(-1.0)},modifier=Modifier.semantics{contentDescription="Kiçelt"}){Text("−",style=MaterialTheme.typography.titleLarge)}
+                FilledTonalIconButton(colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=Color(0xF2213439),contentColor=Color.White),onClick={current.changeCamera(false)}){Text(if(current.pitch)"2D" else "3D",fontWeight=FontWeight.Bold)}
+                FilledTonalIconButton(colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=Color(0xF2213439),contentColor=Color.White),onClick={current.zoom(1.0)}){Icon(Icons.Filled.Add,"Ulalt")}
+                FilledTonalIconButton(colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=Color(0xF2213439),contentColor=Color.White),onClick={current.zoom(-1.0)},modifier=Modifier.semantics{contentDescription="Kiçelt"}){Text("−",style=MaterialTheme.typography.titleLarge)}
                 if(location!=null)FilledIconButton(onClick=current::recenter){Icon(ImageVector.vectorResource(R.drawable.ic_gps),"Ulaga dolan")}
             }
             Column(Modifier.align(Alignment.BottomStart).padding(8.dp).widthIn(max=216.dp)){
@@ -487,7 +487,7 @@ fun OwnerLocationMap(
                     }
                 }
                 val nasa=layer==LayerMode.SPACE
-                Text(if(nasa)"NASA GIBS · Blue Marble" else "© OpenStreetMap · Natural Earth",
+                Text(if(nasa)"NASA GIBS · Blue Marble (2004)" else "© OpenStreetMap · Natural Earth",
                     Modifier.background(Color(0xDF101B23),RoundedCornerShape(8.dp)).clickable{
                         runCatching{uriHandler.openUri(if(nasa)"https://www.earthdata.nasa.gov/about/esdis/eosdis/gibs" else OSM_COPYRIGHT)}
                     }.padding(8.dp),color=Color.White,style=MaterialTheme.typography.labelSmall)

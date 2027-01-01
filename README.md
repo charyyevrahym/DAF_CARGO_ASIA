@@ -1,13 +1,13 @@
-# DAF CARGO ASIA · Native Premium 2026
+# DAF CARGO ASIA · NAVIGATOR V5
 
-**0.8.0 · Code 9** · Bir ulagyň eýesi bilen sürüjisi üçin türkmençe Android programmasy. Jetpack Compose, Material 3 we MapLibre Native ulanylýar. Paket `tm.dafcargo.asia` bolup, Android 8.0 we ondan täze wersiýalary goldaýar.
+**0.8.1 · Code 10** · Bir ulagyň eýesi bilen sürüjisi üçin türkmençe Android programmasy. Jetpack Compose, Material 3 we MapLibre Native ulanylýar. Paket `tm.dafcargo.asia` bolup, Android 8.0 we ondan täze wersiýalary goldaýar.
 
 ## Karta
 
 GPS ýok wagty diňe sebit kartasy açylýar. Ulag nyşany üçin rugsatly hakyky nokat gerek. DAF nyşanynyň ugry şol bir saparyň yzygiderli iki ölçeginden hasaplanýar. Aralyk juda az bolsa, ulag duranda ýa-da ölçegler könelse, ugruň görkezijisi aýrylýar.
 
 - Hereketde 2 minutdan, duralgada 7 minutdan köne maglumat häzirki tizlik hökmünde görkezilmeýär. Eýe üçin tassyklanmadyk tor, ýerli keş ýa-da näsazlyk hem şol çäklendirmäni döredýär.
-- Aşaky ulag setirine bassaňyz, tizligi, duralga wagtyny, geçilen ýoly we soňky GPS wagtyny görersiňiz. Adam nyşany eýe bilen sürüjiniň birikdirilýän ýerini açýar.
+- Tizlik, geçilen ýol, duralga we soňky GPS wagty adaty ekranda göni görünýär. Kiçi ekranda ýa-da has uly şriftde ulag setirine basyp jikme-jik maglumaty açyp bolýar. Ýokarky Eýesi/Sürüji düwmesi enjam birleşmesini we sapar dolandyryşyny açýar.
 - 3D düwmesi kartanyň kamerasyny egýär. Şeýlelikde ýol perspektiwada görünýär. Jaýlaryň üç ölçegli modelleri ýok.
 - Gündiz we gije görnüşleri [OpenStreetMap](https://www.openstreetmap.org/copyright) gatlagyny ulanýar. Sputnik görnüşi [NASA GIBS](https://www.earthdata.nasa.gov/about/esdis/eosdis/gibs) hyzmatynyň Blue Marble umumy şekilidir. Surat hakyky wagtda täzelenmeýär. Iň ýokary asyl masştaby 8. Has ýakynlaşdyrylanda şol şekil ulalýar.
 - Pes masştabda serhetler üçin [Natural Earth](https://www.naturalearthdata.com/) 1:110m maglumatlary `world-atlas@2.0.2` arkaly GeoJSON görnüşine geçirildi. Ygtyýarnamasy `app/src/main/assets/world-atlas-LICENSE.txt` faýlynda. Bu gatlak ýol görkezmek üçin ýeterlik takyklykda däl.
